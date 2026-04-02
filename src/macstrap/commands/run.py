@@ -11,6 +11,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+try:
+    import tomllib           # Python 3.11+
+except ModuleNotFoundError:
+    import tomli as tomllib  # Python 3.10 fallback
+
 import click
 from rich.console import Console
 from rich.panel import Panel
@@ -19,6 +24,18 @@ from rich.table import Table
 from macstrap.store import get_store
 
 console = Console()
+
+# ── Role defaults ─────────────────────────────────────────────────────────
+
+ROLE_DEFAULTS: dict[str, bool] = {
+    "macports": False,
+    "homebrew": True,
+    "nvm":      False,
+    "openjdk":  False,
+    "docker":   False,
+    "shell":    True,
+    "pip":      True,
+}
 
 # ── Package file helpers ───────────────────────────────────────────────────
 
@@ -65,6 +82,27 @@ def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list[str]]:
     return merged
 
 
+# ── Settings helpers ──────────────────────────────────────────────────────
+
+def _read_settings(pkg_dir: Path) -> dict[str, bool]:
+    """Read settings.toml from a config dir, returning role enable flags."""
+    path = pkg_dir / "settings.toml"
+    if not path.exists():
+        return {}
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    roles = data.get("roles", {})
+    return {k: bool(v) for k, v in roles.items() if k in ROLE_DEFAULTS}
+
+
+def _merge_settings(pkg_dirs: list[Path]) -> dict[str, bool]:
+    """Merge settings from multiple config dirs (last wins), fill defaults."""
+    merged = dict(ROLE_DEFAULTS)
+    for pkg_dir in pkg_dirs:
+        merged.update(_read_settings(pkg_dir))
+    return merged
+
+
 # ── Ansible workspace builder ──────────────────────────────────────────────
 
 def _ansible_src() -> Path:
@@ -78,6 +116,7 @@ def _build_workspace(
     host: str,
     user: str,
     packages: dict[str, list[str]],
+    settings: dict[str, bool],
     password: str,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
@@ -111,7 +150,13 @@ def _build_workspace(
         pkg_yml += f"{key}:{_yaml_list(items)}\n"
     (gv_dir / "packages.yml").write_text(pkg_yml)
 
-    # 4. Become password file (chmod 600)
+    # 4. Role enable/disable settings
+    settings_yml = "---\n"
+    for role, enabled in settings.items():
+        settings_yml += f"enable_{role}: {'true' if enabled else 'false'}\n"
+    (gv_dir / "settings.yml").write_text(settings_yml)
+
+    # 5. Become password file (chmod 600)
     pass_file = tmp / ".become_pass"
     pass_file.write_text(password + "\n")
     pass_file.chmod(0o600)
@@ -143,6 +188,7 @@ def _print_summary(
     user: str,
     config_dirs: list[Path],
     packages: dict[str, list[str]],
+    settings: dict[str, bool],
     tags: tuple[str, ...],
     check: bool,
 ) -> None:
@@ -152,6 +198,11 @@ def _print_summary(
     t.add_row("host", f"[bold]{host}[/]")
     t.add_row("user", f"[bold]{user}[/]")
     t.add_row("config", "\n".join(str(d) for d in config_dirs))
+    enabled = [r for r, v in settings.items() if v]
+    disabled = [r for r, v in settings.items() if not v]
+    t.add_row("roles", ", ".join(f"[green]{r}[/]" for r in enabled) or "[dim]none[/]")
+    if disabled:
+        t.add_row("", ", ".join(f"[dim]{r}[/]" for r in disabled) + " [dim](off)[/]")
     if tags:
         t.add_row("tags", ", ".join(tags))
     if check:
@@ -255,9 +306,10 @@ def cmd_run(
         )
         raise SystemExit(1)
 
-    # ── Read package files ─────────────────────────────────────────────────
+    # ── Read package files and settings ──────────────────────────────────────
     pkg_dirs = [Path(p).resolve() for p in (package_dir or (".",))]
     packages = _merge_packages(pkg_dirs)
+    settings = _merge_settings(pkg_dirs)
     total_pkgs = sum(len(v) for v in packages.values())
     if total_pkgs == 0:
         console.print(
@@ -268,7 +320,7 @@ def cmd_run(
         )
 
     # ── Print summary ──────────────────────────────────────────────────────
-    _print_summary(effective_host, effective_user, pkg_dirs, packages, tag, check)
+    _print_summary(effective_host, effective_user, pkg_dirs, packages, settings, tag, check)
 
     # ── Ensure community.general collection ───────────────────────────────
     _ensure_collection()
@@ -278,7 +330,7 @@ def cmd_run(
         tmp = Path(tmp_str)
 
         pass_file = _build_workspace(
-            tmp, effective_host, effective_user, packages, password
+            tmp, effective_host, effective_user, packages, settings, password
         )
 
         cmd: list[str] = [

@@ -61,10 +61,10 @@
       tags: always
 
   roles:
-    - { role: macports,       tags: [macports] }
-    - { role: homebrew,       tags: [homebrew] }
-    - { role: nvm,            tags: [nvm, npm] }
-    - { role: docker_desktop, tags: [docker_desktop, docker] }
-    - { role: openjdk,        tags: [openjdk, java] }
-    - { role: shell,          tags: [shell, zsh] }
-    - { role: pip_global,     tags: [pip, pip_global] }
+    - { role: macports,       tags: [macports],              when: enable_macports | default(false) }
+    - { role: homebrew,       tags: [homebrew],               when: enable_homebrew | default(true) }
+    - { role: nvm,            tags: [nvm, npm],               when: enable_nvm | default(false) }
+    - { role: docker_desktop, tags: [docker_desktop, docker], when: enable_docker | default(false) }
+    - { role: openjdk,        tags: [openjdk, java],          when: enable_openjdk | default(false) }
+    - { role: shell,          tags: [shell, zsh],             when: enable_shell | default(true) }
+    - { role: pip_global,     tags: [pip, pip_global],        when: enable_pip | default(true) }

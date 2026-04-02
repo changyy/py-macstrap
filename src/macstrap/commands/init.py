@@ -11,6 +11,20 @@ from rich.panel import Panel
 console = Console()
 
 TEMPLATES: dict[str, str] = {
+    "settings.toml": """\
+# macstrap settings
+# Control which roles are enabled when running 'macstrap run'.
+# true = enabled, false = disabled
+
+[roles]
+macports = false
+homebrew = true
+nvm = false
+openjdk = false
+docker = false
+shell = true
+pip = true
+""",
     "packages-macports.txt": """\
 # MacPorts packages
 # One package per line. Lines starting with # are ignored.
