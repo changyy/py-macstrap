@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import click
@@ -22,9 +22,9 @@ def _brew_installed() -> bool:
 
 
 def _add_shellenv() -> None:
-    """Ensure Homebrew shellenv is in .zprofile and .zshrc."""
+    """Ensure Homebrew shellenv is in .zshenv, .zprofile, and .zshrc."""
     home = Path.home()
-    for rc in [home / ".zprofile", home / ".zshrc"]:
+    for rc in [home / ".zshenv", home / ".zprofile", home / ".zshrc"]:
         if rc.exists() and _SHELLENV_LINE in rc.read_text():
             continue
         with rc.open("a") as f:
@@ -58,13 +58,24 @@ def cmd_install_brew() -> None:
     console.print("  Installing Homebrew...")
     console.print("  [dim]You may be prompted for your sudo password.[/]\n")
 
-    env = os.environ.copy()
-    env["NONINTERACTIVE"] = "1"
+    # Download to a temp file and execute, so stdin stays connected to the
+    # TTY and Homebrew's installer can prompt for sudo interactively.
+    with tempfile.NamedTemporaryFile(suffix=".sh", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
 
-    result = subprocess.run(
-        ["/bin/bash", "-c", f"$(curl -fsSL {_INSTALL_URL})"],
-        env=env,
+    curl = subprocess.run(
+        ["curl", "-fsSL", "-o", str(tmp_path), _INSTALL_URL],
     )
+    if curl.returncode != 0:
+        tmp_path.unlink(missing_ok=True)
+        console.print(
+            "\n[red]\u2717[/]  Failed to download the Homebrew installer.\n"
+            f"    Try manually: [cyan]/bin/bash -c \"$(curl -fsSL {_INSTALL_URL})\"[/]"
+        )
+        raise SystemExit(1)
+
+    result = subprocess.run(["/bin/bash", str(tmp_path)])
+    tmp_path.unlink(missing_ok=True)
 
     if result.returncode != 0 or not _brew_installed():
         console.print(

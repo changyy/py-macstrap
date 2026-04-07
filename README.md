@@ -25,8 +25,11 @@ A brand-new macOS has **no Python, no git, no compilers**. You need developer to
 
 ```bash
 sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
-python3 --version   # should show Python 3.x
+sudo xcodebuild -license accept    # accept the Xcode license (required before python3 works)
+python3 --version                   # should show Python 3.9.x
 ```
+
+> **Note:** Until you accept the license, `python3` will print a license error instead of running. The `python` command does not exist on macOS — always use `python3`.
 
 **Option B — Install Command Line Tools only (smaller)**
 
@@ -44,20 +47,19 @@ xcode-select --install
 > sudo rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 > ```
 
-### Step 1: Install Homebrew + macstrap
-
-macstrap requires **Python 3.10+**, but Xcode CLT only provides Python 3.9. Install Homebrew to get a newer Python:
+### Step 1: Bootstrap with one command
 
 ```bash
-# Install Homebrew (includes Python 3.12)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-eval "$(/opt/homebrew/bin/brew shellenv)"
-
-# Install macstrap
-pip3 install macstrap
+git clone https://github.com/changyy/py-macstrap.git
+cd py-macstrap && python3 -m venv .venv && source .venv/bin/activate && pip install --upgrade pip && pip install -e . && macstrap local upgrade-python
 ```
 
-### Step 2: Local setup on the Mac
+This single command:
+1. Creates a virtual environment (built-in pip 21.x is too old, so venv + upgrade is needed)
+2. Installs macstrap with Python 3.9
+3. Automatically installs Homebrew (if missing) and Python 3.12
+
+### Step 2: Enable SSH (so other machines can reach this Mac)
 
 ```bash
 macstrap local enable-ssh
@@ -66,10 +68,18 @@ macstrap local enable-ssh
 #    SSH user:                  user
 ```
 
-### Step 3: Remote setup from another machine
+### Step 3: Unlock remote features
+
+Remote commands (`macstrap run`, `macstrap verify`, etc.) require Python 3.10+ and ansible-core. After Step 1:
 
 ```bash
-pip install macstrap
+/opt/homebrew/bin/python3 -m pip install macstrap[remote]
+```
+
+### Step 4: Remote setup from another machine
+
+```bash
+pip install macstrap[remote]
 macstrap init                          # create package + settings files
 macstrap ssh-auth mac-mini.local       # register + store credentials
 macstrap run mac-mini.local            # apply full setup
@@ -80,8 +90,9 @@ macstrap run mac-mini.local            # apply full setup
 | What | Why |
 |------|-----|
 | Xcode or Xcode CLT | Provides git, compilers, and Python 3.9 |
-| Homebrew or MacPorts | Provides Python 3.10+ (required by macstrap) |
-| `pip3 install macstrap` | Installs macstrap + Ansible |
+| `pip3 install macstrap` | Local commands work immediately on Python 3.9 |
+| Homebrew (optional) | Provides Python 3.10+ for remote commands |
+| `pip3 install macstrap[remote]` | Adds ansible-core for remote Mac setup |
 
 ---
 
@@ -136,6 +147,29 @@ Install MacPorts package manager (auto-detects macOS version):
 ```
 
 Downloads the correct `.pkg` from GitHub releases for your macOS version.
+
+### `macstrap local upgrade-python`
+
+Ensure Python meets the minimum version for remote commands (currently 3.10+):
+
+```
+% macstrap local upgrade-python
+  Current Python: 3.9.6
+  Required:       3.10+ (for remote commands)
+
+  Installing python@3.12 via Homebrew...
+✓  Python 3.12.x installed via Homebrew.
+
+Next step: reinstall macstrap with remote support using the new Python:
+  /opt/homebrew/bin/python3 -m pip install macstrap[remote]
+```
+
+If Python already meets the requirement:
+
+```
+% macstrap local upgrade-python
+✓  Python 3.12.8 already meets the minimum (3.10+).
+```
 
 ---
 
@@ -395,11 +429,10 @@ macstrap-user-{host}     → SSH username for a specific host
 
 ## Requirements
 
-- Python 3.10+
+- **Local commands:** Python 3.9+ (included with Xcode / Xcode CLT)
+- **Remote commands:** Python 3.10+ and `pip install macstrap[remote]` (adds ansible-core)
 - SSH access to the target Mac (key-based auth is set up automatically by `ssh-auth`)
 - macOS 13+ on the target machine
-
-Ansible is bundled as a dependency — `pip install macstrap` is all you need.
 
 ---
 

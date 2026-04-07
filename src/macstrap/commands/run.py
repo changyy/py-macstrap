@@ -266,6 +266,10 @@ def cmd_run(
       macstrap run mac-mini-openclaw.local --tag homebrew
       macstrap run mac-mini-openclaw.local --check
     """
+    # ── Ensure remote requirements are met ───────────────────────────────
+    from macstrap.compat import require_remote  # noqa: PLC0415
+    require_remote()
+
     store = get_store()
 
     # ── Resolve host (support user@host syntax) ────────────────────────────
@@ -301,8 +305,8 @@ def cmd_run(
     if not ansible_pb:
         console.print(
             "[red]✗[/]  ansible-playbook not found in PATH.\n"
-            "    This should have been installed with macstrap – try:\n"
-            "    [cyan]pip install --upgrade macstrap[/]"
+            "    Remote commands require ansible-core:\n\n"
+            "      [cyan]pip install macstrap\\[remote][/]\n"
         )
         raise SystemExit(1)
 
