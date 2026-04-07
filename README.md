@@ -47,21 +47,29 @@ xcode-select --install
 > sudo rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 > ```
 
-### Step 1: Bootstrap with one command
+### Step 1: Install macstrap
 
 ```bash
-git clone https://github.com/changyy/py-macstrap.git
-cd py-macstrap && python3 -m venv .venv && source .venv/bin/activate && pip install --upgrade pip && pip install -e . && macstrap local upgrade-python
+curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/install.sh | bash
 ```
 
 This single command:
-1. Creates a virtual environment (built-in pip 21.x is too old, so venv + upgrade is needed)
+1. Creates a venv at `~/.macstrap/venv` (built-in pip 21.x is too old, so venv + upgrade is needed)
 2. Installs macstrap with Python 3.9
-3. Automatically installs Homebrew (if missing) and Python 3.12
+3. Adds `macstrap` to your PATH
+
+**Alternative (for development):**
+
+```bash
+git clone https://github.com/changyy/py-macstrap.git
+cd py-macstrap && python3 -m venv .venv && source .venv/bin/activate && pip install --upgrade pip && pip install -e .
+```
 
 ### Step 2: Local setup on the Mac
 
 ```bash
+source ~/.zshenv                       # or open a new terminal
+macstrap local upgrade-python          # install Homebrew + Python 3.10+
 macstrap local enable-ssh              # enable SSH server
 macstrap local setup-server-mode       # configure always-on server settings
 ```
