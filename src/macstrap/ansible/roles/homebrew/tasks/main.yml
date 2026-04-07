@@ -16,6 +16,7 @@
     mode: '0440'
     validate: 'visudo -cf %s'
   become: true
+  register: nopasswd_grant
   when: not brew_bin.stat.exists or (homebrew_casks | length > 0)
 
 - name: Install Homebrew
@@ -24,8 +25,15 @@
       "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
   when: not brew_bin.stat.exists
 
+# .zshenv    → ALL zsh sessions (including non-interactive SSH commands)
 # .zprofile  → login shells (new Terminal window, SSH login)
 # .zshrc     → non-login interactive shells (sub-shells, some CI envs)
+- name: Add Homebrew shellenv to zshenv (all sessions including SSH commands)
+  lineinfile:
+    path: "{{ ansible_facts['env']['HOME'] }}/.zshenv"
+    line: 'eval "$(/opt/homebrew/bin/brew shellenv)"'
+    create: yes
+
 - name: Add Homebrew shellenv to zprofile (login shells)
   lineinfile:
     path: "{{ ansible_facts['env']['HOME'] }}/.zprofile"
@@ -66,8 +74,9 @@
   loop: "{{ cask_result.results | default([]) }}"
   when: cask_result is defined and item.failed is defined and item.failed
 
-- name: Remove NOPASSWD sudo entry (always runs to ensure clean state)
+- name: Remove NOPASSWD sudo entry
   file:
     path: /etc/sudoers.d/99-macstrap-homebrew
     state: absent
   become: true
+  when: nopasswd_grant is changed
