@@ -291,14 +291,15 @@ def cmd_run(
     # ── Resolve SSH user (priority: --user flag > user@host > stored > local OS user)
     effective_user = user or user_from_arg or store.get_user(effective_host) or getpass.getuser()
 
-    # ── Retrieve become (sudo) password ───────────────────────────────────
+    # ── Retrieve or prompt for become (sudo) password ───────────────────
     password = store.get_pass(effective_host)
+    password_from_prompt = False
     if not password:
-        console.print(
-            f"[red]✗[/]  No credentials found for [bold]{effective_host}[/].\n"
-            f"    Run [cyan]macstrap ssh-auth {effective_host}[/] to register it."
+        password = click.prompt(
+            f"  sudo password for {effective_user}@{effective_host}",
+            hide_input=True,
         )
-        raise SystemExit(1)
+        password_from_prompt = True
 
     # ── Locate ansible-playbook ────────────────────────────────────────────
     ansible_pb = shutil.which("ansible-playbook")
@@ -352,5 +353,14 @@ def cmd_run(
             cmd.extend(["--tags", ",".join(tag)])
 
         result = subprocess.run(cmd, cwd=str(tmp))
+
+    # ── Offer to save password after successful run ───────────────────────
+    if result.returncode == 0 and password_from_prompt:
+        if click.confirm(
+            f"\n  Save sudo password for {effective_host}?",
+            default=True,
+        ):
+            store.register(effective_host, password, user=effective_user)
+            console.print(f"  [green]\u2713[/]  Credentials saved for {effective_host}.\n")
 
     sys.exit(result.returncode)
