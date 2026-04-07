@@ -59,13 +59,11 @@ This single command:
 2. Installs macstrap with Python 3.9
 3. Automatically installs Homebrew (if missing) and Python 3.12
 
-### Step 2: Enable SSH (so other machines can reach this Mac)
+### Step 2: Local setup on the Mac
 
 ```bash
-macstrap local enable-ssh
-#  ✓  Remote Login (SSH) enabled.
-#    This Mac is reachable at:  mac-mini.local
-#    SSH user:                  user
+macstrap local enable-ssh              # enable SSH server
+macstrap local setup-server-mode       # configure always-on server settings
 ```
 
 ### Step 3: Unlock remote features
@@ -170,6 +168,27 @@ If Python already meets the requirement:
 % macstrap local upgrade-python
 ✓  Python 3.12.8 already meets the minimum (3.10+).
 ```
+
+### `macstrap local setup-server-mode`
+
+Configure macOS for always-on server use (ideal for a headless Mac mini):
+
+```
+% macstrap local setup-server-mode
+
+Configuring server mode...
+  You may be prompted for your sudo password.
+
+  ✓  永不休眠 (system sleep disabled)
+  ✓  螢幕永不關閉 (display sleep disabled)
+  ✓  硬碟永不休眠 (disk sleep disabled)
+  ✓  斷電後自動重新開機 (auto restart on power loss)
+  ✓  網路喚醒 (Wake-on-LAN enabled)
+
+  ✓  5 setting(s) applied, 0 already correct.
+```
+
+Safe to re-run — already-correct settings are skipped.
 
 ---
 

@@ -10,6 +10,7 @@ from macstrap.commands.enable_ssh import cmd_enable_ssh
 from macstrap.commands.install_brew import cmd_install_brew
 from macstrap.commands.install_macports import cmd_install_macports
 from macstrap.commands.install_xcode import cmd_install_xcode
+from macstrap.commands.setup_server_mode import cmd_setup_server_mode
 from macstrap.commands.upgrade_python import cmd_upgrade_python
 
 # Remote commands may fail to import on Python 3.9 without ansible-core.
@@ -58,6 +59,7 @@ def main() -> None:
       macstrap local install-brew          install Homebrew
       macstrap local install-macports      install MacPorts
       macstrap local upgrade-python        ensure Python meets remote requirements
+      macstrap local setup-server-mode     configure always-on server settings
 
     \b
     Remote commands (run from another machine):
@@ -92,6 +94,7 @@ local_group.add_command(cmd_enable_ssh,       name="enable-ssh")
 local_group.add_command(cmd_install_brew,     name="install-brew")
 local_group.add_command(cmd_install_macports, name="install-macports")
 local_group.add_command(cmd_install_xcode,    name="install-xcode")
+local_group.add_command(cmd_setup_server_mode, name="setup-server-mode")
 local_group.add_command(cmd_upgrade_python,   name="upgrade-python")
 
 main.add_command(local_group,    name="local")
