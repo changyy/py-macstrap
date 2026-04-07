@@ -22,6 +22,7 @@ homebrew = true
 nvm = false
 openjdk = false
 docker = false
+appstore = true
 shell = true
 pip = true
 """,
@@ -75,6 +76,13 @@ pip = true
 #   httpie
 #   rich
 #   ruff
+""",
+    "packages-appstore.txt": """\
+# Mac App Store apps
+# Paste the full App Store URL, one per line. Lines starting with # are ignored.
+# The app ID is parsed from the URL automatically.
+# Note: requires 'mas' CLI (installed automatically) and an Apple ID signed in.
+https://apps.apple.com/app/xcode/id497799835
 """,
 }
 

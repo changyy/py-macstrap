@@ -1,0 +1,40 @@
+---
+- name: Check mas CLI
+  stat:
+    path: "{{ homebrew_prefix }}/bin/mas"
+  register: mas_bin
+
+- name: Install mas via Homebrew
+  community.general.homebrew:
+    name: mas
+    state: present
+    path: "{{ homebrew_prefix }}/bin"
+  environment:
+    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: not mas_bin.stat.exists
+
+- name: Skip App Store install (empty list)
+  debug:
+    msg: "No App Store apps configured"
+  when: appstore_apps | length == 0
+
+- name: Get installed App Store apps
+  command: "{{ homebrew_prefix }}/bin/mas list"
+  register: mas_installed
+  changed_when: false
+  when: appstore_apps | length > 0
+
+- name: Calculate missing App Store apps
+  set_fact:
+    mas_missing: "{{ appstore_apps | reject('in', mas_installed.stdout | default('')) | list }}"
+  when: appstore_apps | length > 0
+
+- name: Skip install notice
+  debug:
+    msg: "All {{ appstore_apps | length }} App Store app(s) already installed"
+  when: appstore_apps | length > 0 and (mas_missing | length == 0)
+
+- name: Install missing App Store apps
+  command: "{{ homebrew_prefix }}/bin/mas install {{ item }}"
+  loop: "{{ mas_missing }}"
+  when: appstore_apps | length > 0 and (mas_missing | length > 0)

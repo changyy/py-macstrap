@@ -66,5 +66,6 @@
     - { role: nvm,            tags: [nvm, npm],               when: enable_nvm | default(false) }
     - { role: docker_desktop, tags: [docker_desktop, docker], when: enable_docker | default(false) }
     - { role: openjdk,        tags: [openjdk, java],          when: enable_openjdk | default(false) }
+    - { role: appstore,       tags: [appstore, mas],          when: enable_appstore | default(true) }
     - { role: shell,          tags: [shell, zsh],             when: enable_shell | default(true) }
     - { role: pip_global,     tags: [pip, pip_global],        when: enable_pip | default(true) }

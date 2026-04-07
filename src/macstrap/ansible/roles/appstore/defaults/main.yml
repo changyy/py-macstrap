@@ -1,0 +1,5 @@
+---
+homebrew_prefix: /opt/homebrew
+
+# Overridden at runtime from packages-appstore.txt (parsed App Store IDs)
+appstore_apps: []

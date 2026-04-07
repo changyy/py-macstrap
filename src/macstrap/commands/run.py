@@ -28,13 +28,14 @@ console = Console()
 # ── Role defaults ─────────────────────────────────────────────────────────
 
 ROLE_DEFAULTS: dict[str, bool] = {
-    "macports": False,
-    "homebrew": True,
-    "nvm":      False,
-    "openjdk":  False,
-    "docker":   False,
-    "shell":    True,
-    "pip":      True,
+    "macports":  False,
+    "homebrew":  True,
+    "nvm":       False,
+    "openjdk":   False,
+    "docker":    False,
+    "appstore":  True,
+    "shell":     True,
+    "pip":       True,
 }
 
 # ── Package file helpers ───────────────────────────────────────────────────
@@ -51,6 +52,32 @@ def _parse_pkg_file(path: Path) -> list[str]:
     return lines
 
 
+def _parse_appstore_file(path: Path) -> list[str]:
+    """Read an App Store package file, extracting IDs from URLs.
+
+    Supports:
+      https://apps.apple.com/app/xcode/id497799835
+      https://apps.apple.com/tw/app/xcode/id497799835
+      497799835          (plain ID)
+    """
+    if not path.exists():
+        return []
+    import re
+    ids = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        # Try to extract ID from URL
+        m = re.search(r'/id(\d+)', line)
+        if m:
+            ids.append(m.group(1))
+        elif line.isdigit():
+            ids.append(line)
+        # else: skip unrecognised lines
+    return ids
+
+
 def _read_packages(pkg_dir: Path) -> dict[str, list[str]]:
     return {
         "macports_packages":   _parse_pkg_file(pkg_dir / "packages-macports.txt"),
@@ -58,6 +85,7 @@ def _read_packages(pkg_dir: Path) -> dict[str, list[str]]:
         "homebrew_casks":      _parse_pkg_file(pkg_dir / "packages-brew-casks.txt"),
         "npm_global_packages": _parse_pkg_file(pkg_dir / "packages-npm-global.txt"),
         "pip_global_packages": _parse_pkg_file(pkg_dir / "packages-pip-global.txt"),
+        "appstore_apps":       _parse_appstore_file(pkg_dir / "packages-appstore.txt"),
     }
 
 
@@ -69,6 +97,7 @@ def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list[str]]:
         "homebrew_casks": [],
         "npm_global_packages": [],
         "pip_global_packages": [],
+        "appstore_apps": [],
     }
     seen: dict[str, set[str]] = {k: set() for k in merged}
 
