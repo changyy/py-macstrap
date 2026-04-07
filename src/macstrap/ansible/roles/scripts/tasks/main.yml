@@ -1,0 +1,63 @@
+---
+- name: Skip script installs (empty list)
+  debug:
+    msg: "No install scripts configured"
+  when: script_installs | length == 0
+
+- name: Check already-installed scripts
+  shell: "{{ item.check }}"
+  args:
+    executable: /bin/bash
+  loop: "{{ script_installs }}"
+  register: script_checks
+  changed_when: false
+  failed_when: false
+  when: script_installs | length > 0
+  environment:
+    PATH: "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/opt/local/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOME: "{{ ansible_facts['env']['HOME'] }}"
+
+- name: Build list of scripts to install
+  set_fact:
+    scripts_to_install: >-
+      {{ script_checks.results | default([])
+         | selectattr('rc', 'defined')
+         | selectattr('rc', 'ne', 0)
+         | map(attribute='item')
+         | list }}
+  when: script_installs | length > 0
+
+- name: Skip install notice
+  debug:
+    msg: "All {{ script_installs | length }} script(s) already installed"
+  when: script_installs | length > 0 and (scripts_to_install | length == 0)
+
+- name: Download install scripts
+  get_url:
+    url: "{{ item.url }}"
+    dest: "/tmp/macstrap-script-{{ ansible_loop.index }}.sh"
+    mode: '0755'
+  loop: "{{ scripts_to_install | default([]) }}"
+  loop_control:
+    extended: true
+  when: scripts_to_install | default([]) | length > 0
+
+- name: Run install scripts
+  shell: "/bin/bash /tmp/macstrap-script-{{ ansible_loop.index }}.sh"
+  loop: "{{ scripts_to_install | default([]) }}"
+  loop_control:
+    extended: true
+  environment:
+    PATH: "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/opt/local/bin:{{ ansible_facts['env']['PATH'] }}"
+    HOME: "{{ ansible_facts['env']['HOME'] }}"
+    NONINTERACTIVE: "1"
+  when: scripts_to_install | default([]) | length > 0
+
+- name: Clean up install scripts
+  file:
+    path: "/tmp/macstrap-script-{{ ansible_loop.index }}.sh"
+    state: absent
+  loop: "{{ scripts_to_install | default([]) }}"
+  loop_control:
+    extended: true
+  when: scripts_to_install | default([]) | length > 0

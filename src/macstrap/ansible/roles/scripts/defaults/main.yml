@@ -1,0 +1,4 @@
+---
+# Overridden at runtime from packages-scripts.txt
+# Each entry: {"url": "<install_url>", "check": "<check_command>"}
+script_installs: []

@@ -34,6 +34,7 @@ ROLE_DEFAULTS: dict[str, bool] = {
     "openjdk":   False,
     "docker":    False,
     "appstore":  True,
+    "scripts":   True,
     "shell":     True,
     "pip":       True,
 }
@@ -78,7 +79,28 @@ def _parse_appstore_file(path: Path) -> list[str]:
     return ids
 
 
-def _read_packages(pkg_dir: Path) -> dict[str, list[str]]:
+def _parse_scripts_file(path: Path) -> list[dict[str, str]]:
+    """Read a scripts package file.
+
+    Format: <url> | <check_command>
+    Returns list of {"url": ..., "check": ...} dicts.
+    """
+    if not path.exists():
+        return []
+    entries = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "|" in line:
+            url, check = line.split("|", 1)
+            entries.append({"url": url.strip(), "check": check.strip()})
+        else:
+            entries.append({"url": line.strip(), "check": ""})
+    return entries
+
+
+def _read_packages(pkg_dir: Path) -> dict[str, list]:
     return {
         "macports_packages":   _parse_pkg_file(pkg_dir / "packages-macports.txt"),
         "homebrew_packages":   _parse_pkg_file(pkg_dir / "packages-brew.txt"),
@@ -86,18 +108,20 @@ def _read_packages(pkg_dir: Path) -> dict[str, list[str]]:
         "npm_global_packages": _parse_pkg_file(pkg_dir / "packages-npm-global.txt"),
         "pip_global_packages": _parse_pkg_file(pkg_dir / "packages-pip-global.txt"),
         "appstore_apps":       _parse_appstore_file(pkg_dir / "packages-appstore.txt"),
+        "script_installs":     _parse_scripts_file(pkg_dir / "packages-scripts.txt"),
     }
 
 
-def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list[str]]:
+def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list]:
     """Merge package files from multiple config dirs while preserving order."""
-    merged = {
+    merged: dict[str, list] = {
         "macports_packages": [],
         "homebrew_packages": [],
         "homebrew_casks": [],
         "npm_global_packages": [],
         "pip_global_packages": [],
         "appstore_apps": [],
+        "script_installs": [],
     }
     seen: dict[str, set[str]] = {k: set() for k in merged}
 
@@ -105,8 +129,10 @@ def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list[str]]:
         current = _read_packages(pkg_dir)
         for key, items in current.items():
             for item in items:
-                if item not in seen[key]:
-                    seen[key].add(item)
+                # script_installs are dicts; use URL as dedup key
+                dedup_key = item["url"] if isinstance(item, dict) else item
+                if dedup_key not in seen[key]:
+                    seen[key].add(dedup_key)
                     merged[key].append(item)
     return merged
 

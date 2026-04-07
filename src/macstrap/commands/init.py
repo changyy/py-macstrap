@@ -23,6 +23,7 @@ nvm = false
 openjdk = false
 docker = false
 appstore = true
+scripts = true
 shell = true
 pip = true
 """,
@@ -76,6 +77,17 @@ pip = true
 #   httpie
 #   rich
 #   ruff
+""",
+    "packages-scripts.txt": """\
+# Install scripts (curl | bash style)
+# Format: <url> | <check_command>
+# If check_command succeeds (exit 0), the script is skipped (already installed).
+# Lines starting with # are ignored.
+#
+# Examples:
+#   https://claude.ai/install.sh | command -v claude
+#   https://sh.rustup.rs | command -v rustc
+#   https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | test -s "$HOME/.nvm/nvm.sh"
 """,
     "packages-appstore.txt": """\
 # Mac App Store apps
