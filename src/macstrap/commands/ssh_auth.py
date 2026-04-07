@@ -112,7 +112,14 @@ def cmd_ssh_auth(host: str, user: str | None, update: bool, skip_key_copy: bool)
     On Linux it is saved in ~/.config/macstrap/ (chmod 600).
     """
     store = get_store()
-    effective_user = user or getpass.getuser()
+
+    # Parse optional user@host syntax
+    if "@" in host:
+        user_from_arg, host = host.split("@", 1)
+    else:
+        user_from_arg = None
+
+    effective_user = user or user_from_arg or getpass.getuser()
 
     # ── Guard: already registered ─────────────────────────────────────────
     existing = store.get_pass(host)
@@ -151,18 +158,24 @@ def cmd_ssh_auth(host: str, user: str | None, update: bool, skip_key_copy: bool)
 
         ok = _copy_key_to_host(pub_key, effective_user, host)
         if not ok:
-            console.print(
-                "\n[red]✗[/]  Key copy failed. Check that:\n"
-                f"    • [bold]{host}[/] is reachable\n"
-                f"    • user [bold]{effective_user}[/] exists on the remote\n"
-                "    • SSH password auth is enabled on the remote\n"
-                "\n    You can retry with the correct user:  "
-                f"[cyan]macstrap ssh-auth {host} --user <username>[/]"
-            )
-            raise SystemExit(1)
-
-        # Verify
-        if _verify_ssh(effective_user, host):
+            # ssh-copy-id may fail even when the key is already installed
+            # (e.g. password auth disabled). Check if SSH actually works.
+            if _verify_ssh(effective_user, host):
+                console.print(
+                    f"\n[green]✓[/]  Passwordless SSH to {host} already working "
+                    "(key copy was not needed)."
+                )
+            else:
+                console.print(
+                    "\n[red]✗[/]  Key copy failed. Check that:\n"
+                    f"    • [bold]{host}[/] is reachable\n"
+                    f"    • user [bold]{effective_user}[/] exists on the remote\n"
+                    "    • SSH password auth is enabled on the remote\n"
+                    "\n    You can retry with the correct user:  "
+                    f"[cyan]macstrap ssh-auth {host} --user <username>[/]"
+                )
+                raise SystemExit(1)
+        elif _verify_ssh(effective_user, host):
             console.print(f"\n[green]✓[/]  Passwordless SSH to {host} working.")
         else:
             console.print(
