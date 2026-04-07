@@ -34,7 +34,26 @@
     msg: "All {{ appstore_apps | length }} App Store app(s) already installed"
   when: appstore_apps | length > 0 and (mas_missing | length == 0)
 
+# mas install requires sudo on newer macOS; grant temporary NOPASSWD
+# since Ansible's SSH session has no TTY for interactive sudo.
+- name: Grant NOPASSWD sudo for mas install
+  copy:
+    content: "{{ ansible_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    dest: /etc/sudoers.d/99-macstrap-mas
+    mode: '0440'
+    validate: 'visudo -cf %s'
+  become: true
+  register: mas_nopasswd
+  when: appstore_apps | length > 0 and (mas_missing | length > 0)
+
 - name: Install missing App Store apps
   command: "{{ homebrew_prefix }}/bin/mas install {{ item }}"
   loop: "{{ mas_missing }}"
   when: appstore_apps | length > 0 and (mas_missing | length > 0)
+
+- name: Remove NOPASSWD sudo entry for mas
+  file:
+    path: /etc/sudoers.d/99-macstrap-mas
+    state: absent
+  become: true
+  when: mas_nopasswd is changed
