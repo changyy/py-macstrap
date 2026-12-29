@@ -279,6 +279,12 @@ Only enabled roles run during `macstrap run`. If `settings.toml` is missing, def
 % macstrap ssh-auth 192.168.1.100 --user remoteuser
 ```
 
+`macstrap run` trusts a host the first time it connects and refuses to connect if its SSH host key changes later. After erasing or replacing a Mac, remove the old key first:
+
+```
+% ssh-keygen -R mac-mini.local
+```
+
 If SSH key auth is already set up, skip the key copy:
 
 ```
