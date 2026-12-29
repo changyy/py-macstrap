@@ -62,6 +62,9 @@
     - env
     - date_time
 
+  vars:
+    macstrap_sudoers_dir: /etc/sudoers.d
+
   pre_tasks:
     - name: Wait for SSH
       wait_for_connection:
@@ -78,6 +81,18 @@
     - name: Print macOS version
       debug:
         msg: "macOS: {{ macos_ver.stdout }}"
+      tags: always
+
+    # A dropped connection (or macstrap < 1.5.1) can leave a temporary grant
+    # behind. Remove it on every run, whichever roles are enabled.
+    - name: Remove stale temporary sudo grants
+      file:
+        path: "{{ macstrap_sudoers_dir }}/{{ item }}"
+        state: absent
+      become: true
+      loop:
+        - 99-macstrap-homebrew
+        - 99-macstrap-mas
       tags: always
 
   roles:
