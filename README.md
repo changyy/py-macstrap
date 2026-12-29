@@ -332,7 +332,10 @@ Check whether every package in your files is installed on the remote Mac:
 % macstrap verify
 % macstrap verify mac-mini.local
 % macstrap verify 192.168.1.100 --user remoteuser
+% macstrap verify --dir profiles/mac-mini --dir profiles/hosts/mini-01 mini-01.local
 ```
+
+Pass the same `--dir` options as for `macstrap run`. App Store apps and install scripts are checked too; packages whose role is off are skipped.
 
 Output example:
 

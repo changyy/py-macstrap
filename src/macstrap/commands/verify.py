@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import getpass
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from macstrap.commands.run import _read_packages
+from macstrap.commands.run import _merge_packages
+from macstrap.config import load_settings
 from macstrap.store import get_store
 
 console = Console()
@@ -44,7 +47,7 @@ _TOOL_CHECKS: list[tuple[str, str, str]] = [
 ]
 
 
-def _build_check_script(packages: dict[str, list[str]]) -> str:
+def _build_check_script(packages: dict[str, list]) -> str:
     """Return a bash script that prints TOOL:/PKG: tagged lines for each check."""
     lines: list[str] = [
         "#!/bin/bash",
@@ -112,7 +115,64 @@ def _build_check_script(packages: dict[str, list[str]]) -> str:
             f'fi',
         ]
 
+    apps = packages.get("appstore_apps", [])
+    if apps:
+        lines.append('_mas=$(mas list 2>/dev/null </dev/null)')
+    for app in apps:
+        lines += [
+            f'if printf "%s\\n" "$_mas" | grep -qE "^ *{app}( |$)"; then',
+            f'  echo "PKG:appstore:{app}:ok"',
+            'else',
+            f'  echo "PKG:appstore:{app}:missing"',
+            'fi',
+        ]
+
+    # URLs contain ":", so scripts are reported by index. stdin is redirected
+    # because this whole script is itself read from stdin (bash -s).
+    for i, item in enumerate(packages.get("script_installs", [])):
+        if not item["check"]:
+            lines.append(f'echo "PKG:script:{i}:unknown"')
+            continue
+        lines += [
+            f'if /bin/bash -c {shlex.quote(item["check"])} >/dev/null 2>&1 </dev/null; then',
+            f'  echo "PKG:script:{i}:ok"',
+            'else',
+            f'  echo "PKG:script:{i}:missing"',
+            'fi',
+        ]
+
     return "\n".join(lines) + "\n"
+
+
+# ── Role filter ─────────────────────────────────────────────────────────────
+
+_PKG_ROLE: dict[str, str] = {
+    "macports_packages":   "macports",
+    "homebrew_packages":   "homebrew",
+    "homebrew_casks":      "homebrew",
+    "npm_global_packages": "nvm",
+    "pip_global_packages": "pip",
+    "appstore_apps":       "appstore",
+    "script_installs":     "scripts",
+}
+
+
+def _split_by_role(
+    packages: dict[str, list], roles: dict[str, bool]
+) -> tuple[dict[str, list], dict[str, int]]:
+    """Drop packages whose role is off: `run` would not install them either.
+
+    Returns (packages to check, {role: number of skipped packages}).
+    """
+    active: dict[str, list] = {}
+    skipped: dict[str, int] = {}
+    for key, items in packages.items():
+        role = _PKG_ROLE[key]
+        if roles[role]:
+            active[key] = items
+        elif items:
+            skipped[role] = skipped.get(role, 0) + len(items)
+    return active, skipped
 
 
 # ── Output parsing ──────────────────────────────────────────────────────────
@@ -125,15 +185,17 @@ _PKG_TYPE_META: dict[str, tuple[str, str]] = {
     "cask":     ("homebrew_casks",      "Homebrew Cask"),
     "npm":      ("npm_global_packages", "npm global"),
     "pip":      ("pip_global_packages", "pip global"),
+    "appstore": ("appstore_apps",       "App Store"),
+    "script":   ("script_installs",     "Install scripts"),
 }
 _PKG_TYPE_ORDER = list(_PKG_TYPE_META.keys())
 
 
 def _parse_output(
     stdout: str,
-) -> tuple[dict[str, tuple[bool, str]], dict[tuple[str, str], bool]]:
+) -> tuple[dict[str, tuple[bool, str]], dict[tuple[str, str], str]]:
     tool_results: dict[str, tuple[bool, str]] = {t: (False, "") for t in _TOOL_ORDER}
-    pkg_results: dict[tuple[str, str], bool] = {}
+    pkg_results: dict[tuple[str, str], str] = {}
 
     for line in stdout.splitlines():
         parts = line.split(":", 3)
@@ -146,7 +208,7 @@ def _parse_output(
             tool_results[name] = (status == "ok", ver)
         elif kind == "PKG" and len(parts) >= 4:
             ptype, pkg, status = parts[1], parts[2], parts[3]
-            pkg_results[(ptype, pkg)] = status == "ok"
+            pkg_results[(ptype, pkg)] = status
 
     return tool_results, pkg_results
 
@@ -155,12 +217,10 @@ def _parse_output(
 
 def _print_results(
     tool_results: dict[str, tuple[bool, str]],
-    pkg_results: dict[tuple[str, str], bool],
-    packages: dict[str, list[str]],
+    pkg_results: dict[tuple[str, str], str],
+    packages: dict[str, list],
 ) -> bool:
     """Print verify results. Returns True if any packages are missing."""
-    any_missing = False
-
     # Tools section
     console.print("[bold]  Tools[/]")
     for name in _TOOL_ORDER:
@@ -182,33 +242,44 @@ def _print_results(
         )
         return False
 
+    installed = missing = unknown = 0
     for ptype in _PKG_TYPE_ORDER:
         pkg_key, label = _PKG_TYPE_META[ptype]
         pkgs = packages.get(pkg_key, [])
         if not pkgs:
             continue
-        ok_count = sum(1 for p in pkgs if pkg_results.get((ptype, p), False))
+        # (display name, status); anything the script did not report is missing
+        rows = [
+            (p["url"], pkg_results.get((ptype, str(i)), "missing"))
+            if ptype == "script"
+            else (p, pkg_results.get((ptype, p), "missing"))
+            for i, p in enumerate(pkgs)
+        ]
+        ok_count = sum(1 for _, status in rows if status == "ok")
         console.print(f"[bold]  {label}[/] [dim]({ok_count}/{len(pkgs)})[/]")
-        for pkg in pkgs:
-            ok = pkg_results.get((ptype, pkg), False)
-            icon = "[green]✓[/]" if ok else "[red]✗[/]"
-            note = "" if ok else "  [red dim](missing)[/]"
-            console.print(f"  {icon}  {pkg}{note}")
-            if not ok:
-                any_missing = True
+        for name, status in rows:
+            name = escape(name)
+            if status == "ok":
+                installed += 1
+                console.print(f"  [green]✓[/]  {name}")
+            elif status == "unknown":
+                unknown += 1
+                console.print(f"  [yellow]?[/]  {name}  [dim](no check command)[/]")
+            else:
+                missing += 1
+                console.print(f"  [red]✗[/]  {name}  [red dim](missing)[/]")
         console.print()
 
     # Summary line
-    installed = sum(1 for v in pkg_results.values() if v)
-    missing   = sum(1 for v in pkg_results.values() if not v)
+    note = f" [dim]({unknown} cannot be checked)[/]" if unknown else ""
     if missing == 0:
-        console.print(f"  [green]✓[/]  All {installed} package(s) verified.")
+        console.print(f"  [green]✓[/]  {installed} package(s) verified.{note}")
     else:
         console.print(
-            f"  [yellow]⚠[/]  {installed} installed, [red bold]{missing} missing[/]."
+            f"  [yellow]⚠[/]  {installed} installed, [red bold]{missing} missing[/].{note}"
         )
 
-    return any_missing
+    return missing > 0
 
 
 # ── Click command ───────────────────────────────────────────────────────────
@@ -218,23 +289,25 @@ def _print_results(
 @click.option("--user", "-u", default=None, help="SSH username.")
 @click.option(
     "--dir", "--config", "package_dir",
-    default=".",
-    show_default=True,
-    type=click.Path(file_okay=False),
-    help="Config directory containing packages-*.txt files.",
+    multiple=True,
+    type=click.Path(exists=True, file_okay=False),
+    help="Config directory containing packages-*.txt files (repeatable, default: .).",
 )
-def cmd_verify(host: str | None, user: str | None, package_dir: str) -> None:
+def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...]) -> None:
     """Verify that packages in packages-*.txt are installed on HOST.
 
     \b
     Connects to HOST via SSH, runs a check script, and prints a ✓/✗ report
     for every tool and package.  Exits with code 1 if anything is missing.
+    Use the same --dir options as macstrap run; packages of disabled roles
+    are skipped.
 
     \b
     Examples:
       macstrap verify
       macstrap verify user-macmini.local
       macstrap verify 192.168.1.100 --user mac-mini
+      macstrap verify --dir my-mac-mini --dir my-openclaw-setup 192.168.1.101
     """
     store = get_store()
 
@@ -267,9 +340,14 @@ def cmd_verify(host: str | None, user: str | None, package_dir: str) -> None:
     console.print()
 
     # ── Build and run check script ─────────────────────────────────────────
-    pkg_dir  = Path(package_dir).resolve()
-    packages = _read_packages(pkg_dir)
-    script   = _build_check_script(packages)
+    pkg_dirs = [Path(p).resolve() for p in (package_dir or (".",))]
+    settings = load_settings(pkg_dirs)
+    for warning in settings.warnings:
+        console.print(f"[yellow]⚠[/]  {escape(warning)}")
+    packages, skipped = _split_by_role(_merge_packages(pkg_dirs), settings.roles)
+    for role, count in skipped.items():
+        console.print(f"[dim]  {role}: off in settings, {count} package(s) not checked[/]")
+    script = _build_check_script(packages)
 
     console.print("[dim]  Connecting…[/]\n")
     result = subprocess.run(
