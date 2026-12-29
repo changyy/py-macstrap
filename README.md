@@ -369,6 +369,8 @@ Preview what would change without applying:
 % macstrap run mac-mini.local --check
 ```
 
+Read-only probes still run on the target so the preview is accurate; this includes the `check` commands in `packages-scripts.txt`. On a Mac without Homebrew, packages are listed instead of resolved. On a Mac without Xcode CLT, the preview stops after the bootstrap phase because Python is not available yet.
+
 ---
 
 ### Manage registered hosts

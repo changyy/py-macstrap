@@ -13,6 +13,7 @@
     headers:
       Accept: "application/vnd.github.v3+json"
   register: _macports_release
+  check_mode: false
   when:
     - not macports_bin.stat.exists
     - macports_version == 'auto'
@@ -34,6 +35,7 @@
   command: sw_vers -productVersion
   register: _sw_vers
   changed_when: false
+  check_mode: false
   when: not macports_bin.stat.exists
 
 - name: Resolve macOS major version
@@ -81,6 +83,7 @@
     follow_redirects: safe
     status_code: [200, 302]
   register: pkg_available
+  check_mode: false
   failed_when: false
   when: not macports_bin.stat.exists
 
@@ -167,14 +170,17 @@
   shell: /opt/local/bin/port echo installed | tr ' ' '\n' | sort
   register: ports_installed
   changed_when: false
+  check_mode: false
   become: true
-  when: macports_packages | length > 0
+  when:
+    - macports_packages | length > 0
+    - macports_bin.stat.exists or not ansible_check_mode
 
 - name: Calculate missing packages
   set_fact:
     missing_ports: >-
       {{ macports_packages | difference(
-           ports_installed.stdout_lines | map('regex_replace', ' @.*', '') | list
+           ports_installed.stdout_lines | default([]) | map('regex_replace', ' @.*', '') | list
          ) }}
   when: macports_packages | length > 0
 
@@ -183,9 +189,15 @@
     msg: "All MacPorts packages already installed"
   when: macports_packages | length > 0 and missing_ports | length == 0
 
+- name: Preview missing MacPorts packages
+  debug:
+    msg: "Would install MacPorts package(s): {{ missing_ports | join(', ') }}"
+  when: ansible_check_mode and macports_packages | length > 0 and missing_ports | length > 0
+
 - name: Install missing MacPorts packages
   command: /opt/local/bin/port -N install {{ missing_ports | join(' ') }}
   become: true
-  when: macports_packages | length > 0 and missing_ports | length > 0
+  # async tasks cannot run in check mode
+  when: not ansible_check_mode and macports_packages | length > 0 and missing_ports | length > 0
   async: 7200
   poll: 30

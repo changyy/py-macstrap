@@ -4,6 +4,11 @@
     path: "{{ homebrew_prefix }}/bin/mas"
   register: mas_bin
 
+- name: Check Homebrew
+  stat:
+    path: "{{ homebrew_prefix }}/bin/brew"
+  register: mas_brew_bin
+
 - name: Install mas via Homebrew
   community.general.homebrew:
     name: mas
@@ -11,7 +16,9 @@
     path: "{{ homebrew_prefix }}/bin"
   environment:
     PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
-  when: not mas_bin.stat.exists
+  when:
+    - not mas_bin.stat.exists
+    - mas_brew_bin.stat.exists or not ansible_check_mode
 
 - name: Skip App Store install (empty list)
   debug:
@@ -22,12 +29,20 @@
   command: "{{ homebrew_prefix }}/bin/mas list"
   register: mas_installed
   changed_when: false
-  when: appstore_apps | length > 0
+  check_mode: false
+  when:
+    - appstore_apps | length > 0
+    - mas_bin.stat.exists or not ansible_check_mode
 
 - name: Calculate missing App Store apps
   set_fact:
     mas_missing: "{{ appstore_apps | reject('in', mas_installed.stdout | default('')) | list }}"
   when: appstore_apps | length > 0
+
+- name: Preview missing App Store apps
+  debug:
+    msg: "Would install App Store app(s): {{ mas_missing | join(', ') }}"
+  when: ansible_check_mode and appstore_apps | length > 0 and (mas_missing | length > 0)
 
 - name: Skip install notice
   debug:
