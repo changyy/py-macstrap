@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ except ModuleNotFoundError:
     import tomli as tomllib  # Python 3.9 / 3.10 fallback
 
 import click
+
+from macstrap.volumes import Volume
 
 ROLE_DEFAULTS: dict[str, bool] = {
     "macports":  False,
@@ -41,7 +44,15 @@ _PMSET_KEYS = (
     "autorestartatconnect", "lowpowermode", "powernap", "standby", "tcpkeepalive", "ttyskeepawake",
 )
 
-_SECTIONS = ("roles", "server")
+_VOLUME_KEYS: dict[str, type] = {
+    "uuid":           str,
+    "case_sensitive": bool,
+    "owners":         bool,
+    "mount_point":    str,
+}
+_UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
+
+_SECTIONS = ("roles", "server", "volumes")
 
 
 @dataclass
@@ -50,6 +61,7 @@ class Settings:
 
     roles: dict[str, bool] = field(default_factory=lambda: dict(ROLE_DEFAULTS))
     server: dict[str, int] = field(default_factory=lambda: dict(SERVER_DEFAULTS))
+    volumes: dict[str, Volume] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -91,9 +103,38 @@ def _merge_server(path: Path, table: dict[str, Any], settings: Settings) -> None
             settings.server[key] = int(value)
 
 
+def _merge_volumes(path: Path, table: dict[str, Any], merged: dict[str, dict[str, Any]]) -> None:
+    # Everything here is an error, not a warning: ignoring a mistyped key would
+    # quietly weaken the check that protects the internal disk.
+    for name, values in table.items():
+        where = f"{path}: [volumes.{name}]"
+        if not isinstance(values, dict):
+            raise click.ClickException(f"{where} must be a table")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            raise click.ClickException(f"{where} name may only use letters, digits, - and _")
+        for key, value in values.items():
+            if key not in _VOLUME_KEYS:
+                message = _unknown(path, f"[volumes.{name}] key", key, _VOLUME_KEYS)
+                raise click.ClickException(message.replace(" ignored", ""))
+            if not isinstance(value, _VOLUME_KEYS[key]):
+                raise click.ClickException(
+                    f"{where} {key} must be a {_VOLUME_KEYS[key].__name__}, got {value!r}"
+                )
+        values = dict(values)
+        if "uuid" in values:
+            values["uuid"] = values["uuid"].upper()
+            if not _UUID.fullmatch(values["uuid"]):
+                raise click.ClickException(f"{where} uuid is not a valid volume UUID")
+        mount = values.get("mount_point")
+        if mount is not None and not (mount.startswith("/") and mount.isprintable()):
+            raise click.ClickException(f"{where} mount_point must be an absolute path")
+        merged.setdefault(name, {}).update(values)
+
+
 def load_settings(config_dirs: list[Path]) -> Settings:
     """Merge settings.toml from each dir in order; later dirs win per key."""
     settings = Settings()
+    volumes: dict[str, dict[str, Any]] = {}
     for config_dir in config_dirs:
         path = config_dir / "settings.toml"
         if not path.exists():
@@ -109,4 +150,13 @@ def load_settings(config_dirs: list[Path]) -> Settings:
                 settings.warnings.append(_unknown(path, "section", key, _SECTIONS))
         _merge_roles(path, _table(path, data, "roles"), settings)
         _merge_server(path, _table(path, data, "server"), settings)
+        _merge_volumes(path, _table(path, data, "volumes"), volumes)
+
+    for name, values in volumes.items():
+        if "uuid" not in values:
+            raise click.ClickException(
+                f"[volumes.{name}] has no uuid. Set it in this machine's config dir; find it with: "
+                "diskutil info /Volumes/<name> | grep 'Volume UUID'"
+            )
+        settings.volumes[name] = Volume(**values)
     return settings

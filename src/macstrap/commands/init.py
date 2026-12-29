@@ -35,6 +35,12 @@ server = false        # always-on power settings, see [server]
 # disksleep = 0
 # autorestart = 1
 # womp = 1
+
+# External volumes that must be mounted before anything is installed.
+# [volumes.work]
+# uuid = "..."            # diskutil info /Volumes/<name> | grep 'Volume UUID'
+# case_sensitive = false
+# owners = true
 """,
     "packages-macports.txt": """\
 # MacPorts packages

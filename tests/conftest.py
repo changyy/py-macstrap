@@ -99,6 +99,7 @@ class FakeMac:
 
     def run(self, *, check: bool = False, roles: dict | None = None,
             extra: dict | None = None, server: dict | None = None,
+            volumes: dict | None = None,
             **packages: list) -> subprocess.CompletedProcess:
         ws = self.root / "workspace"
         shutil.rmtree(ws, ignore_errors=True)
@@ -106,7 +107,7 @@ class FakeMac:
         settings = dict.fromkeys(ROLE_DEFAULTS, False)
         settings.update(roles or {})
         _build_workspace(ws, "fakemac", "tester", packages, settings, "unused",
-                         server=server)
+                         server=server, volumes=volumes)
 
         variables = {
             "ansible_connection": "local",

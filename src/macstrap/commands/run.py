@@ -19,6 +19,7 @@ from rich.table import Table
 
 from macstrap.config import load_settings
 from macstrap.store import get_store
+from macstrap.volumes import Volume, build_check_script
 
 console = Console()
 
@@ -136,6 +137,7 @@ def _build_workspace(
     settings: dict[str, bool],
     password: str,
     server: dict[str, int] | None = None,
+    volumes: dict[str, Volume] | None = None,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -173,6 +175,10 @@ def _build_workspace(
     for role, enabled in settings.items():
         settings_yml += f"enable_{role}: {'true' if enabled else 'false'}\n"
     settings_yml += f"macstrap_pmset: {json.dumps(server or {})}\n"
+    # !unsafe: the script is bash, Ansible must not template it
+    volume_script = json.dumps(build_check_script(volumes or {}))
+    settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
+    settings_yml += f"macstrap_volume_count: {len(volumes or {})}\n"
     (gv_dir / "settings.yml").write_text(settings_yml)
 
     # 5. Become password file (chmod 600)
@@ -358,7 +364,7 @@ def cmd_run(
 
         pass_file = _build_workspace(
             tmp, effective_host, effective_user, packages, settings, password,
-            server=loaded.server,
+            server=loaded.server, volumes=loaded.volumes,
         )
 
         cmd: list[str] = [

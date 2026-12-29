@@ -283,6 +283,20 @@ womp = 1
 
 `macstrap run --check --tag server` previews the changes and `macstrap verify` compares the current values.
 
+#### Volume guard
+
+Declare the external volumes a Mac depends on. `macstrap run` checks them before anything is installed, also with `--check` or `--tag`, and stops if one is missing or different. `macstrap verify` reports the same checks.
+
+```toml
+[volumes.work]
+uuid = "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"  # diskutil info /Volumes/<name> | grep 'Volume UUID'
+case_sensitive = false          # optional
+owners = true                   # optional: file ownership is enforced
+mount_point = "/Volumes/Work"   # optional
+```
+
+Volumes are identified by UUID, so a leftover folder in `/Volumes` or another disk with the same name does not pass. The guard only checks: it never formats, mounts or changes a disk. If ownership is off, turn it on with `sudo diskutil enableOwnership /Volumes/<name>`. Reformatting a volume changes its UUID.
+
 #### Layering config directories
 
 `--dir` can be repeated. Package lists are combined, and for `settings.toml` later directories override only the keys they set. This keeps shared settings in one place and per-machine differences in another:

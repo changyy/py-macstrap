@@ -9,6 +9,32 @@
   vars:
     xcode_clt_git: /Library/Developer/CommandLineTools/usr/bin/git
   tasks:
+    # Must stay first: nothing may be installed or written when a declared
+    # volume is missing or wrong (see macstrap/volumes.py).
+    - name: Check declared volumes
+      raw: "/bin/bash -c {{ macstrap_volume_script | quote }}"
+      register: volume_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: macstrap_volume_count | default(0) | int > 0
+      tags: always
+
+    - name: Stop if a declared volume is missing or wrong
+      fail:
+        msg: >-
+          Volume check failed, nothing was installed.
+          {{ failures | map('regex_replace', '^VOL:([^:]*):fail:', '\1: ') | join('; ')
+             or 'Unexpected output: ' ~ volume_check.stdout ~ volume_check.stderr | default('') }}
+      vars:
+        lines: "{{ volume_check.stdout | default('') | split('\n') | map('trim') | list }}"
+        failures: "{{ lines | select('match', '^VOL:[^:]*:fail:') | list }}"
+        passed: "{{ lines | select('match', '^VOL:[^:]*:ok:') | list }}"
+      when:
+        - macstrap_volume_count | default(0) | int > 0
+        - passed | length != macstrap_volume_count | int
+      tags: always
+
     # check_mode: false → read-only probe, must also run under --check
     - name: Check Xcode CLT
       raw: test -f "{{ xcode_clt_git }}" && echo "ok" || echo "missing"
