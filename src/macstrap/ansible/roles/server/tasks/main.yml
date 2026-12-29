@@ -1,0 +1,50 @@
+---
+- name: Read current power settings
+  command: pmset -g custom
+  register: pmset_before
+  changed_when: false
+  check_mode: false
+
+# `pmset -g custom` prints one section per power source; a setting is only
+# correct when every section agrees.
+- name: Calculate power settings to change
+  set_fact:
+    pmset_todo: "{{ pmset_todo | default([]) + ([item] if current != [item.value | string] else []) }}"
+  vars:
+    current: "{{ pmset_before.stdout | regex_findall('^\\s*' ~ item.key ~ '\\s+(\\S+)', multiline=True) | unique | list }}"
+  loop: "{{ macstrap_pmset | dict2items }}"
+
+- name: Power settings notice
+  debug:
+    msg: >-
+      {{ 'All power settings already correct' if pmset_todo | default([]) | length == 0
+         else ('Would set: ' if ansible_check_mode else 'Setting: ')
+              ~ (pmset_todo | map(attribute='key') | zip(pmset_todo | map(attribute='value')) | map('join', '=') | join(', ')) }}
+
+- name: Apply power settings
+  command: "pmset -a {{ item.key }} {{ item.value }}"
+  become: true
+  loop: "{{ pmset_todo | default([]) }}"
+
+- name: Re-read power settings
+  command: pmset -g custom
+  register: pmset_after
+  changed_when: false
+  when: not ansible_check_mode and pmset_todo | default([]) | length > 0
+
+# pmset can exit 0 without applying a key the hardware does not support.
+- name: Warn about settings this Mac does not report
+  debug:
+    msg: "⚠️  pmset does not report '{{ item.key }}' on this Mac; it may not be supported"
+  loop: "{{ pmset_todo | default([]) }}"
+  when:
+    - pmset_after.stdout is defined
+    - pmset_after.stdout | regex_findall('^\s*' ~ item.key ~ '\s+(\S+)', multiline=True) | length == 0
+
+- name: Fail if a power setting did not take effect
+  fail:
+    msg: "pmset {{ item.key }} is {{ current | join('/') }}, expected {{ item.value }}"
+  vars:
+    current: "{{ pmset_after.stdout | default('') | regex_findall('^\\s*' ~ item.key ~ '\\s+(\\S+)', multiline=True) | unique | list }}"
+  loop: "{{ pmset_todo | default([]) }}"
+  when: current | length > 0 and current != [item.value | string]

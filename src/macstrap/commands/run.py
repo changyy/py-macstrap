@@ -135,6 +135,7 @@ def _build_workspace(
     packages: dict[str, list[str]],
     settings: dict[str, bool],
     password: str,
+    server: dict[str, int] | None = None,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -171,6 +172,7 @@ def _build_workspace(
     settings_yml = "---\n"
     for role, enabled in settings.items():
         settings_yml += f"enable_{role}: {'true' if enabled else 'false'}\n"
+    settings_yml += f"macstrap_pmset: {json.dumps(server or {})}\n"
     (gv_dir / "settings.yml").write_text(settings_yml)
 
     # 5. Become password file (chmod 600)
@@ -355,7 +357,8 @@ def cmd_run(
         tmp = Path(tmp_str)
 
         pass_file = _build_workspace(
-            tmp, effective_host, effective_user, packages, settings, password
+            tmp, effective_host, effective_user, packages, settings, password,
+            server=loaded.server,
         )
 
         cmd: list[str] = [

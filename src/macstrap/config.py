@@ -24,9 +24,24 @@ ROLE_DEFAULTS: dict[str, bool] = {
     "scripts":   True,
     "shell":     True,
     "pip":       True,
+    "server":    False,
 }
 
-_SECTIONS = ("roles",)
+# pmset values applied by the server role and `local setup-server-mode`.
+SERVER_DEFAULTS: dict[str, int] = {
+    "sleep":        0,
+    "displaysleep": 0,
+    "disksleep":    0,
+    "autorestart":  1,
+    "womp":         1,
+}
+
+_PMSET_KEYS = (
+    *SERVER_DEFAULTS,
+    "autorestartatconnect", "lowpowermode", "powernap", "standby", "tcpkeepalive", "ttyskeepawake",
+)
+
+_SECTIONS = ("roles", "server")
 
 
 @dataclass
@@ -34,6 +49,7 @@ class Settings:
     """Settings merged from one or more config dirs."""
 
     roles: dict[str, bool] = field(default_factory=lambda: dict(ROLE_DEFAULTS))
+    server: dict[str, int] = field(default_factory=lambda: dict(SERVER_DEFAULTS))
     warnings: list[str] = field(default_factory=list)
 
 
@@ -62,6 +78,19 @@ def _merge_roles(path: Path, table: dict[str, Any], settings: Settings) -> None:
             settings.roles[key] = value
 
 
+def _merge_server(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    for key, value in table.items():
+        if key not in _PMSET_KEYS:
+            settings.warnings.append(_unknown(path, "[server] key", key, _PMSET_KEYS))
+        elif not isinstance(value, int) or value < 0:
+            raise click.ClickException(
+                f"{path}: [server] {key} must be a non-negative integer or true/false, "
+                f"got {value!r}"
+            )
+        else:
+            settings.server[key] = int(value)
+
+
 def load_settings(config_dirs: list[Path]) -> Settings:
     """Merge settings.toml from each dir in order; later dirs win per key."""
     settings = Settings()
@@ -79,4 +108,5 @@ def load_settings(config_dirs: list[Path]) -> Settings:
             if key not in _SECTIONS:
                 settings.warnings.append(_unknown(path, "section", key, _SECTIONS))
         _merge_roles(path, _table(path, data, "roles"), settings)
+        _merge_server(path, _table(path, data, "server"), settings)
     return settings

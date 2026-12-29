@@ -83,17 +83,30 @@ class FakeMac:
             f'echo "mas $*" >> "{self.log}"; [ "$1" = install ] && exit {install_rc}; exit 0',
         )
 
+    def set_pmset(self, custom: str, honour: bool = True) -> None:
+        """Fake pmset: -g prints `custom`; -a edits it unless honour is False."""
+        state = self.root / "pmset.txt"
+        state.write_text(custom)
+        apply = f"sed -i '' -E \"s/^( $2 +).*/\\1$3/\" '{state}'" if honour else ":"
+        self._script(
+            self.fakebin / "pmset",
+            f'if [ "$1" = -g ]; then cat "{state}"; '
+            f'else echo "pmset $*" >> "{self.log}"; {apply}; fi',
+        )
+
     def calls(self) -> list[str]:
         return self.log.read_text().splitlines()
 
     def run(self, *, check: bool = False, roles: dict | None = None,
-            extra: dict | None = None, **packages: list) -> subprocess.CompletedProcess:
+            extra: dict | None = None, server: dict | None = None,
+            **packages: list) -> subprocess.CompletedProcess:
         ws = self.root / "workspace"
         shutil.rmtree(ws, ignore_errors=True)
         ws.mkdir()
         settings = dict.fromkeys(ROLE_DEFAULTS, False)
         settings.update(roles or {})
-        _build_workspace(ws, "fakemac", "tester", packages, settings, "unused")
+        _build_workspace(ws, "fakemac", "tester", packages, settings, "unused",
+                         server=server)
 
         variables = {
             "ansible_connection": "local",

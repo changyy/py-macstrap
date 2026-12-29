@@ -261,8 +261,27 @@ pip = true
 | `docker` | off | Checks Docker Desktop status (install via `packages-brew-casks.txt`) |
 | `shell` | **on** | Deploys unified `~/.zshrc` with PATH entries for enabled tools |
 | `pip` | **on** | Installs global pip packages from `packages-pip-global.txt` |
+| `server` | off | Applies always-on power settings (`pmset`) from `[server]` |
 
 Only enabled roles run during `macstrap run`. If `settings.toml` is missing, defaults apply. Unknown keys are reported and ignored; values of the wrong type stop the run.
+
+#### Always-on power settings
+
+The `server` role applies the same settings as `macstrap local setup-server-mode`, but over SSH. Override single values in `[server]`; anything you leave out keeps the default shown here:
+
+```toml
+[roles]
+server = true
+
+[server]
+sleep = 0
+displaysleep = 0
+disksleep = 0
+autorestart = 1
+womp = 1
+```
+
+`macstrap run --check --tag server` previews the changes and `macstrap verify` compares the current values.
 
 #### Layering config directories
 
@@ -373,7 +392,7 @@ Use `--tag` to apply a single role:
 % macstrap run --tag pip
 ```
 
-Available tags: `macports` `homebrew` `nvm` `npm` `docker` `openjdk` `shell` `pip`
+Available tags: `server` `macports` `homebrew` `nvm` `npm` `docker` `openjdk` `shell` `pip`
 
 > **Note:** `--tag` selects which roles to consider, but `settings.toml` is the master switch. A role disabled in settings will be skipped even if selected by `--tag`.
 

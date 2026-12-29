@@ -26,6 +26,15 @@ appstore = true
 scripts = true
 shell = true
 pip = true
+server = false        # always-on power settings, see [server]
+
+# Used by the server role (pmset values). These are the defaults.
+# [server]
+# sleep = 0
+# displaysleep = 0
+# disksleep = 0
+# autorestart = 1
+# womp = 1
 """,
     "packages-macports.txt": """\
 # MacPorts packages

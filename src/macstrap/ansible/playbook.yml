@@ -96,6 +96,7 @@
       tags: always
 
   roles:
+    - { role: server,         tags: [server, power],          when: enable_server | default(false) }
     - { role: macports,       tags: [macports],              when: enable_macports | default(false) }
     - { role: homebrew,       tags: [homebrew],               when: enable_homebrew | default(true) }
     - { role: nvm,            tags: [nvm, npm],               when: enable_nvm | default(false) }

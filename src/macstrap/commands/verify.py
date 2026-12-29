@@ -47,7 +47,9 @@ _TOOL_CHECKS: list[tuple[str, str, str]] = [
 ]
 
 
-def _build_check_script(packages: dict[str, list]) -> str:
+def _build_check_script(
+    packages: dict[str, list], server: dict[str, int] | None = None
+) -> str:
     """Return a bash script that prints TOOL:/PKG: tagged lines for each check."""
     lines: list[str] = [
         "#!/bin/bash",
@@ -140,6 +142,13 @@ def _build_check_script(packages: dict[str, list]) -> str:
             f'  echo "PKG:script:{i}:missing"',
             'fi',
         ]
+
+    # Distinct values across power sources, e.g. "0" or "0,1"
+    for key in server or {}:
+        lines.append(
+            f'echo "POWER:{key}:$(pmset -g custom </dev/null'
+            f""" | awk '$1 == "{key}" {{print $2}}' | sort -u | paste -sd, -)\""""
+        )
 
     return "\n".join(lines) + "\n"
 
@@ -282,6 +291,28 @@ def _print_results(
     return missing > 0
 
 
+def _print_power(stdout: str, server: dict[str, int]) -> bool:
+    """Print power settings. Returns True if any differ from the config."""
+    actual = {}
+    for line in stdout.splitlines():
+        if line.startswith("POWER:"):
+            _, key, value = line.split(":", 2)
+            actual[key] = value.strip()
+
+    wrong = False
+    console.print("[bold]  Power settings[/]")
+    for key, want in server.items():
+        have = actual.get(key, "")
+        if have == str(want):
+            console.print(f"  [green]✓[/]  {key} = {want}")
+        else:
+            wrong = True
+            shown = f"is {have}" if have else "not reported by pmset"
+            console.print(f"  [red]✗[/]  {key} = {want}  [red dim]({shown})[/]")
+    console.print()
+    return wrong
+
+
 # ── Click command ───────────────────────────────────────────────────────────
 
 @click.command("verify")
@@ -347,7 +378,8 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     packages, skipped = _split_by_role(_merge_packages(pkg_dirs), settings.roles)
     for role, count in skipped.items():
         console.print(f"[dim]  {role}: off in settings, {count} package(s) not checked[/]")
-    script = _build_check_script(packages)
+    server = settings.server if settings.roles["server"] else {}
+    script = _build_check_script(packages, server)
 
     console.print("[dim]  Connecting…[/]\n")
     result = subprocess.run(
@@ -369,5 +401,6 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
 
     # ── Parse and display ──────────────────────────────────────────────────
     tool_results, pkg_results = _parse_output(result.stdout)
+    wrong_power = bool(server) and _print_power(result.stdout, server)
     has_missing = _print_results(tool_results, pkg_results, packages)
-    sys.exit(1 if has_missing else 0)
+    sys.exit(1 if has_missing or wrong_power else 0)
