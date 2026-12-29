@@ -23,6 +23,7 @@ _MACOS_NAME_MAP = {
     "15": "Sequoia",
     "16": "Tahoe",
     "26": "Tahoe",
+    "27": "GoldenGate",
 }
 
 

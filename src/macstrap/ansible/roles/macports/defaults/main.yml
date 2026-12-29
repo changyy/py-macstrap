@@ -15,6 +15,7 @@ macports_macos_name_map:
   "15": "Sequoia"
   "16": "Tahoe"
   "26": "Tahoe"
+  "27": "GoldenGate"
 
 # Overridden at runtime from packages-macports.txt
 macports_packages: []
