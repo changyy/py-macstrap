@@ -20,31 +20,33 @@ _PMSET_SETTINGS: list[tuple[str, list[str]]] = [
 ]
 
 
-def _run_pmset(args: list[str]) -> bool:
-    """Run a pmset command with sudo. Returns True on success."""
+def _run_pmset(args: list[str]) -> str | None:
+    """Run a pmset command with sudo. Returns None on success, else the error."""
     result = subprocess.run(
         ["sudo", "pmset", "-a"] + args,
         capture_output=True,
         text=True,
     )
-    return result.returncode == 0
+    if result.returncode == 0:
+        return None
+    return (result.stderr or result.stdout).strip() or f"exit code {result.returncode}"
 
 
-def _get_current_pmset() -> dict[str, str]:
-    """Parse current pmset settings into a dict."""
+def _get_current_pmset() -> dict[str, set[str]]:
+    """Map each pmset key to its values across all power sources (AC, battery, UPS)."""
     result = subprocess.run(
         ["pmset", "-g", "custom"],
         capture_output=True,
         text=True,
     )
-    settings = {}
+    settings: dict[str, set[str]] = {}
     for line in result.stdout.splitlines():
         line = line.strip()
-        if not line or line.startswith("Battery") or line.startswith("AC"):
+        if not line or line.endswith(":"):
             continue
         parts = line.split()
         if len(parts) >= 2:
-            settings[parts[0]] = parts[1]
+            settings.setdefault(parts[0], set()).add(parts[1])
     return settings
 
 
@@ -71,25 +73,33 @@ def cmd_setup_server_mode() -> None:
     current = _get_current_pmset()
     applied = 0
     skipped = 0
+    failed = 0
 
     for description, args in _PMSET_SETTINGS:
         key = args[0]
         desired = args[1]
-        current_val = current.get(key)
 
-        if current_val == desired:
+        if current.get(key) == {desired}:
             console.print(f"  [green]\u2713[/]  {description}  [dim](already set)[/]")
             skipped += 1
             continue
 
-        if _run_pmset(args):
+        error = _run_pmset(args)
+        if error is None:
             console.print(f"  [green]\u2713[/]  {description}")
             applied += 1
         else:
-            console.print(f"  [red]\u2717[/]  {description}  [dim](failed)[/]")
+            console.print(f"  [red]\u2717[/]  {description}")
+            console.print(f"       {error}", style="dim", markup=False)
+            failed += 1
 
     console.print()
-    if applied > 0:
+    if failed > 0:
+        console.print(
+            f"  [red]\u2717[/]  {failed} setting(s) failed, "
+            f"{applied} applied, {skipped} already correct.\n"
+        )
+    elif applied > 0:
         console.print(f"  [green]\u2713[/]  {applied} setting(s) applied, {skipped} already correct.\n")
     else:
         console.print("  [green]\u2713[/]  All settings already configured for server mode.\n")
@@ -98,3 +108,6 @@ def cmd_setup_server_mode() -> None:
     console.print("[bold]Current power settings:[/]")
     subprocess.run(["pmset", "-g"])
     console.print()
+
+    if failed > 0:
+        raise SystemExit(1)
