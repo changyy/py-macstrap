@@ -84,6 +84,13 @@
       loop: "{{ cask_result.results | default([]) }}"
       when: cask_result is defined and item.failed is defined and item.failed
 
+    # Checked at the end of the play (playbook.yml post_tasks)
+    - name: Remember failed casks
+      set_fact:
+        macstrap_failed_casks: >-
+          {{ cask_result.results | default([]) | selectattr('failed', 'defined')
+             | selectattr('failed') | map(attribute='item') | list }}
+
   # Runs even when a task above fails, so the grant never outlives this role.
   always:
     - name: Remove NOPASSWD sudo entry

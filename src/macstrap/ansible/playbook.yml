@@ -105,3 +105,12 @@
     - { role: scripts,        tags: [scripts],                when: enable_scripts | default(true) }
     - { role: shell,          tags: [shell, zsh],             when: enable_shell | default(true) }
     - { role: pip_global,     tags: [pip, pip_global],        when: enable_pip | default(true) }
+
+  post_tasks:
+    # Casks are allowed to fail individually so the other roles still run,
+    # but the run as a whole must not report success.
+    - name: Fail if any cask could not be installed
+      fail:
+        msg: "Cask install failed: {{ macstrap_failed_casks | join(', ') }}"
+      when: macstrap_failed_casks | default([]) | length > 0
+      tags: always
