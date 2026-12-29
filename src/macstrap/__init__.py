@@ -1,6 +1,6 @@
 """macstrap – Remote Mac setup and package management via SSH."""
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 __author__ = "changyy"
 __email__ = "changyy.csie@gmail.com"
 
