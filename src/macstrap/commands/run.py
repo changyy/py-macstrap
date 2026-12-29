@@ -11,33 +11,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    import tomllib           # Python 3.11+
-except ModuleNotFoundError:
-    import tomli as tomllib  # Python 3.10 fallback
-
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap.config import load_settings
 from macstrap.store import get_store
 
 console = Console()
-
-# ── Role defaults ─────────────────────────────────────────────────────────
-
-ROLE_DEFAULTS: dict[str, bool] = {
-    "macports":  False,
-    "homebrew":  True,
-    "nvm":       False,
-    "openjdk":   False,
-    "docker":    False,
-    "appstore":  True,
-    "scripts":   True,
-    "shell":     True,
-    "pip":       True,
-}
 
 # ── Package file helpers ───────────────────────────────────────────────────
 
@@ -134,27 +117,6 @@ def _merge_packages(pkg_dirs: list[Path]) -> dict[str, list]:
                 if dedup_key not in seen[key]:
                     seen[key].add(dedup_key)
                     merged[key].append(item)
-    return merged
-
-
-# ── Settings helpers ──────────────────────────────────────────────────────
-
-def _read_settings(pkg_dir: Path) -> dict[str, bool]:
-    """Read settings.toml from a config dir, returning role enable flags."""
-    path = pkg_dir / "settings.toml"
-    if not path.exists():
-        return {}
-    with path.open("rb") as f:
-        data = tomllib.load(f)
-    roles = data.get("roles", {})
-    return {k: bool(v) for k, v in roles.items() if k in ROLE_DEFAULTS}
-
-
-def _merge_settings(pkg_dirs: list[Path]) -> dict[str, bool]:
-    """Merge settings from multiple config dirs (last wins), fill defaults."""
-    merged = dict(ROLE_DEFAULTS)
-    for pkg_dir in pkg_dirs:
-        merged.update(_read_settings(pkg_dir))
     return merged
 
 
@@ -292,7 +254,7 @@ def _print_summary(
     "--dir", "--config", "package_dir",
     multiple=True,
     show_default=True,
-    type=click.Path(file_okay=False),
+    type=click.Path(exists=True, file_okay=False),
     help="Config directory containing packages-*.txt files (repeatable).",
 )
 def cmd_run(
@@ -369,7 +331,10 @@ def cmd_run(
     # ── Read package files and settings ──────────────────────────────────────
     pkg_dirs = [Path(p).resolve() for p in (package_dir or (".",))]
     packages = _merge_packages(pkg_dirs)
-    settings = _merge_settings(pkg_dirs)
+    loaded = load_settings(pkg_dirs)
+    settings = loaded.roles
+    for warning in loaded.warnings:
+        console.print(f"[yellow]⚠[/]  {escape(warning)}")
     total_pkgs = sum(len(v) for v in packages.values())
     if total_pkgs == 0:
         console.print(

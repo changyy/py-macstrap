@@ -262,7 +262,15 @@ pip = true
 | `shell` | **on** | Deploys unified `~/.zshrc` with PATH entries for enabled tools |
 | `pip` | **on** | Installs global pip packages from `packages-pip-global.txt` |
 
-Only enabled roles run during `macstrap run`. If `settings.toml` is missing, defaults apply.
+Only enabled roles run during `macstrap run`. If `settings.toml` is missing, defaults apply. Unknown keys are reported and ignored; values of the wrong type stop the run.
+
+#### Layering config directories
+
+`--dir` can be repeated. Package lists are combined, and for `settings.toml` later directories override only the keys they set. This keeps shared settings in one place and per-machine differences in another:
+
+```
+% macstrap run --dir profiles/mac-mini --dir profiles/hosts/mini-01 mini-01.local
+```
 
 ---
 

@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from macstrap.commands.run import ROLE_DEFAULTS, _build_workspace
+from macstrap.commands.run import _build_workspace
+from macstrap.config import ROLE_DEFAULTS
 
 # Stand-in for community.general.homebrew / homebrew_cask. Records every call
 # and fails for any package whose name starts with "broken".
