@@ -134,6 +134,23 @@
     - { role: pip_global,     tags: [pip, pip_global],        when: enable_pip | default(true) }
 
   post_tasks:
+    # Information only: Screen Sharing is optional and can only be turned on by hand.
+    - name: Check Screen Sharing (VNC)
+      command:
+        argv: [/bin/bash, -c, "{{ macstrap_vnc_script }}"]
+      register: vnc_check
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: always
+
+    - name: Screen Sharing (VNC) status
+      debug:
+        msg: "Screen Sharing (VNC): {{ macstrap_vnc_messages[state] | default(macstrap_vnc_messages.unknown) }}"
+      vars:
+        state: "{{ vnc_check.stdout | default('') | trim | regex_replace('^VNC:', '') }}"
+      tags: always
+
     # Casks are allowed to fail individually so the other roles still run,
     # but the run as a whole must not report success.
     - name: Fail if any cask could not be installed

@@ -14,6 +14,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap import screensharing
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -392,6 +393,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
         console.print(f"[dim]  {role}: off in settings, {count} package(s) not checked[/]")
     server = settings.server if settings.roles["server"] else {}
     script = _build_check_script(packages, server) + build_check_script(settings.volumes)
+    script += screensharing.CHECK_SCRIPT
 
     console.print("[dim]  Connecting…[/]\n")
     result = subprocess.run(
@@ -415,5 +417,11 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     tool_results, pkg_results = _parse_output(result.stdout)
     wrong_power = bool(server) and _print_power(result.stdout, server)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
+    state = screensharing.parse_state(result.stdout)
+    icon = {"ok": "[green]✓[/]", "managed": "[green]✓[/]", "off": "[dim]–[/]"}.get(
+        state, "[yellow]⚠[/]"
+    )
+    console.print("[bold]  Screen Sharing (VNC)[/]")
+    console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
     sys.exit(1 if has_missing or wrong_power or bad_volume else 0)

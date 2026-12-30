@@ -60,6 +60,8 @@ class FakeMac:
         # Safety net: tests must never download or run a real installer.
         self._script(self.fakebin / "curl", f'echo "curl $*" >> "{self.log}"; exit 1')
 
+        self.set_vnc(port_open=False)
+
         modules = root / "collections/ansible_collections/community/general/plugins/modules"
         modules.mkdir(parents=True)
         for kind in ("homebrew", "homebrew_cask"):
@@ -73,6 +75,11 @@ class FakeMac:
     def _script(path: Path, body: str) -> None:
         path.write_text(f"#!/bin/bash\n{body}\n")
         path.chmod(0o755)
+
+    def set_vnc(self, port_open: bool, grants: str = "", managed: bool = False) -> None:
+        self._script(self.fakebin / "nc", f"exit {int(not port_open)}")
+        self._script(self.fakebin / "sqlite3", f"echo '{grants}'")
+        self._script(self.fakebin / "pgrep", f"exit {int(not managed)}")
 
     def install_brew(self) -> None:
         self._script(self.prefix / "bin/brew", "exit 0")

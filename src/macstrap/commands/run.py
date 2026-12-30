@@ -17,6 +17,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap import screensharing
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -183,6 +184,8 @@ def _build_workspace(
     # !unsafe: the script is bash, Ansible must not template it
     volume_script = json.dumps(build_check_script(volumes or {}))
     settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
+    settings_yml += f"macstrap_vnc_script: !unsafe {json.dumps(screensharing.CHECK_SCRIPT)}\n"
+    settings_yml += f"macstrap_vnc_messages: {json.dumps(screensharing.MESSAGES)}\n"
     settings_yml += f"macstrap_volume_count: {len(volumes or {})}\n"
     (gv_dir / "settings.yml").write_text(settings_yml)
 

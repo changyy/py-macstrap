@@ -41,6 +41,7 @@ class Mac:
             "sleep": "exit 0",
             "dseditgroup": "exit 1",
             "pgrep": "exit 1",
+            "sqlite3": "echo 2",
             "route": 'echo "  interface: en0"',
             "ipconfig": "echo 192.0.2.10",
             "ssh-keygen": 'echo "256 SHA256:abc host (ED25519)"',
@@ -214,6 +215,13 @@ def test_warns_when_the_account_is_not_allowed(mac: Mac, group: str, pane: str) 
     mac.fake("dseditgroup", f'[ "$2" = read ] && [ "$3" = {group} ]')
     assert f"'tester' may not connect. Allow it in System Settings > General > Sharing > {pane}." \
         in mac.run("--vnc").stdout
+
+
+@pytest.mark.parametrize("grants", ["echo 0", "exit 1"])
+def test_warns_when_screen_control_is_not_confirmed(mac: Mac, grants: str) -> None:
+    assert "not permitted" not in mac.run("--vnc").stdout
+    mac.fake("sqlite3", grants)
+    assert "not permitted" in mac.run("--vnc").stdout
 
 
 def test_reports_remote_management(mac: Mac) -> None:

@@ -116,6 +116,13 @@ enable_vnc() {
     echo "  ✓  Screen Sharing (VNC) is running"
 }
 
+# How many of the two required permissions the Sharing switch has granted. Empty
+# when the database cannot be read, as in Terminal without Full Disk Access.
+screen_grants() {
+    sqlite3 -readonly "/Library/Application Support/com.apple.TCC/TCC.db" \
+        "select count(distinct service) from access where client = 'com.apple.screensharing.agent' and auth_value = 2 and service in ('kTCCServiceScreenCapture', 'kTCCServicePostEvent')" 2>/dev/null
+}
+
 # The group only exists when access is limited to selected users.
 check_access() {
     dseditgroup -o read "$2" >/dev/null 2>&1 || return 0
@@ -164,14 +171,16 @@ main() {
 
     check_access "$user" com.apple.access_ssh "Remote Login"
     if port_open 5900; then
+        if [ "$(screen_grants)" != 2 ]; then
+            echo "  !  Could not confirm that macOS allows Screen Sharing logins. If one says"
+            echo "     \"not permitted\", turn it off and on again on this Mac in"
+            echo "     System Settings > General > Sharing."
+        fi
         # Remote Management replaces Screen Sharing and has its own user list.
         if pgrep -x ARDAgent >/dev/null 2>&1; then
-            echo "  !  Remote Management is on and controls Screen Sharing."
-            echo "     If you cannot connect, turn it off and use Screen Sharing instead."
+            echo "  ✓  Remote Management is on and provides Screen Sharing"
         else
             check_access "$user" com.apple.access_screensharing "Screen Sharing"
-            echo "     If a login says \"not permitted\", turn Screen Sharing off and on again in"
-            echo "     System Settings > General > Sharing on this Mac."
         fi
     fi
 
