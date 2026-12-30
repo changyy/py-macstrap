@@ -9,96 +9,84 @@ Define what you want installed in plain text files, then run a single command to
 
 ---
 
-## Quick Start: Fresh Mac Mini
+## Quick Start: Fresh Mac mini
 
-Got a brand-new Mac mini? Here's the fastest path from unboxing to fully configured:
+You need the new Mac and a second computer (the *controller*) that sets it up over SSH. The new Mac does **not** need Xcode, Python, Homebrew or macstrap beforehand: the first run installs the Command Line Tools, and the enabled roles install the rest.
 
-### Step 0: Get Python on a fresh Mac
+### Step 1: Prepare the new Mac
 
-A brand-new macOS has **no Python, no git, no compilers**. You need developer tools first.
+Do this once, with a display and keyboard attached:
 
-**Option A — Install Xcode from the App Store (recommended)**
+1. Finish the macOS setup assistant and create an **administrator** account with a password (macstrap needs `sudo`).
+2. Connect it to the network. Ethernet is recommended for an always-on Mac.
+3. In **System Settings → General → Sharing**, set the local hostname (for example `mini-01`) and turn on **Remote Login**. Make sure your account is allowed to connect.
 
-1. Open the **App Store** on the Mac
-2. Search for **Xcode** and install it (~30 GB, takes a while)
-3. After installation, open Terminal and run:
+Some setups need a little more:
+
+| If you… | Also do this on the new Mac |
+|---|---|
+| Install App Store apps | Sign in to the App Store. `macstrap init` lists Xcode in `packages-appstore.txt` by default; remove that line if you don't need it |
+| Declare `[volumes]` | Connect and format the disk first, then copy its UUID into `settings.toml` |
+| Access external disks over SSH | If access is denied, turn on **Allow full disk access for remote users** in the Remote Login options |
+| Use Docker Desktop | After the first run, open it once on the desktop to accept the licence |
+| Use FileVault | Expect to unlock the disk after every restart, including after a power failure |
+
+### Step 2: Install macstrap on the controller
+
+Requires Python 3.10+. With [pipx](https://pipx.pypa.io):
 
 ```bash
-sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
-sudo xcodebuild -license accept    # accept the Xcode license (required before python3 works)
-python3 --version                   # should show Python 3.9.x
+pipx install --include-deps 'macstrap[remote]'
 ```
 
-> **Note:** Until you accept the license, `python3` will print a license error instead of running. The `python` command does not exist on macOS — always use `python3`.
-
-**Option B — Install Command Line Tools only (smaller)**
+`--include-deps` is required: it also puts `ansible-playbook` and `ansible-galaxy` on your PATH. Or use a virtual environment:
 
 ```bash
-xcode-select --install
-# A dialog will appear — click "Install" and wait
+python3 -m venv ~/.macstrap/venv
+~/.macstrap/venv/bin/pip install 'macstrap[remote]'
+export PATH="$HOME/.macstrap/venv/bin:$PATH"   # add this line to your shell profile
 ```
 
-> **Note:** `xcode-select --install` requires a GUI dialog. If your Mac mini is headless (no display), use the App Store method via Screen Sharing, or install via `softwareupdate`:
->
-> ```bash
-> sudo touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-> LABEL=$(softwareupdate -l 2>&1 | grep -o "Label: Command Line Tools.*" | sort -r | head -1 | sed 's/Label: //')
-> sudo softwareupdate -i "$LABEL" --verbose
-> sudo rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
-> ```
-
-### Step 1: Install macstrap
+### Step 3: Set up the new Mac from the controller
 
 ```bash
+macstrap init --dir my-mac                                 # create package + settings files, then edit them
+macstrap ssh-auth mini-01.local --user <account>           # copy your SSH key, store the sudo password
+macstrap run --check --dir my-mac mini-01.local            # preview
+macstrap run --dir my-mac mini-01.local                    # apply
+macstrap verify --dir my-mac mini-01.local                 # check the result
+```
+
+On a Mac without Command Line Tools the preview ends after the bootstrap phase, because Python is not available yet. To preview the roles as well, install the tools first with `xcode-select --install` on the new Mac.
+
+For an always-on Mac, set `server = true` in `settings.toml` (see [Always-on power settings](#always-on-power-settings)).
+
+### Alternative: run macstrap on the new Mac itself
+
+Without a second computer you can still use the [local commands](#local-commands). They need Python, which comes with the Command Line Tools:
+
+```bash
+xcode-select --install      # click "Install" in the dialog and wait
 curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/install.sh | bash
+source ~/.zshenv            # or open a new terminal
+
+macstrap local install-brew
+macstrap local enable-ssh
+macstrap local setup-server-mode
 ```
 
-This single command:
-1. Creates a venv at `~/.macstrap/venv` (built-in pip 21.x is too old, so venv + upgrade is needed)
-2. Installs macstrap with Python 3.9
-3. Adds `macstrap` to your PATH
+If you installed the full Xcode instead, accept its license first (`sudo xcodebuild -license accept`), or `python3` will not run. The `python` command does not exist on macOS; use `python3`.
 
-**Alternative (for development):**
+This installs macstrap in `~/.macstrap/venv` without the remote commands. To manage other Macs from this one, follow Step 2.
+
+### Development install
 
 ```bash
 git clone https://github.com/changyy/py-macstrap.git
-cd py-macstrap && python3 -m venv .venv && source .venv/bin/activate && pip install --upgrade pip && pip install -e .
+cd py-macstrap
+python3 -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip && pip install -e '.[remote,dev]'
 ```
-
-### Step 2: Local setup on the Mac
-
-```bash
-source ~/.zshenv                       # or open a new terminal
-macstrap local upgrade-python          # install Homebrew + Python 3.10+
-macstrap local enable-ssh              # enable SSH server
-macstrap local setup-server-mode       # configure always-on server settings
-```
-
-### Step 3: Unlock remote features
-
-Remote commands (`macstrap run`, `macstrap verify`, etc.) require Python 3.10+ and ansible-core. After Step 1:
-
-```bash
-/opt/homebrew/bin/python3 -m pip install macstrap[remote]
-```
-
-### Step 4: Remote setup from another machine
-
-```bash
-pip install macstrap[remote]
-macstrap init                          # create package + settings files
-macstrap ssh-auth mac-mini.local       # register + store credentials
-macstrap run mac-mini.local            # apply full setup
-```
-
-### Prerequisites summary
-
-| What | Why |
-|------|-----|
-| Xcode or Xcode CLT | Provides git, compilers, and Python 3.9 |
-| `pip3 install macstrap` | Local commands work immediately on Python 3.9 |
-| Homebrew (optional) | Provides Python 3.10+ for remote commands |
-| `pip3 install macstrap[remote]` | Adds ansible-core for remote Mac setup |
 
 ---
 
@@ -509,7 +497,7 @@ macstrap-user-{host}     → SSH username for a specific host
 ## Requirements
 
 - **Local commands:** Python 3.9+ (included with Xcode / Xcode CLT)
-- **Remote commands:** Python 3.10+ and `pip install macstrap[remote]` (adds ansible-core)
+- **Remote commands:** Python 3.10+ and ansible-core, installed by `macstrap[remote]` (see [Step 2](#step-2-install-macstrap-on-the-controller))
 - SSH access to the target Mac (key-based auth is set up automatically by `ssh-auth`)
 - macOS 13+ on the target machine
 
