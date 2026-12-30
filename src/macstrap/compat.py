@@ -10,6 +10,15 @@ from macstrap import MIN_PYTHON_REMOTE
 
 console = Console()
 
+# Rich markup. The quotes matter: zsh treats an unquoted [remote] as a glob.
+# --include-deps puts ansible-playbook on PATH; --force also upgrades an
+# existing pipx install that lacks it.
+REMOTE_INSTALL_HINT = (
+    "      [cyan]pipx install --force --include-deps 'macstrap\\[remote]'[/]\n"
+    "    or, inside a virtual environment:\n"
+    "      [cyan]python3 -m pip install 'macstrap\\[remote]'[/]\n"
+)
+
 
 def require_remote() -> None:
     """Check that the current environment supports remote commands.
@@ -33,6 +42,6 @@ def require_remote() -> None:
         console.print(
             "[red]\u2717[/]  ansible-core is not installed.\n"
             "    Remote commands require the [bold]remote[/] extra:\n\n"
-            "      [cyan]pip install macstrap\\[remote][/]\n"
+            + REMOTE_INSTALL_HINT
         )
         raise SystemExit(1)

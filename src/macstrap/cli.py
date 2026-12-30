@@ -12,6 +12,7 @@ from macstrap.commands.install_macports import cmd_install_macports
 from macstrap.commands.install_xcode import cmd_install_xcode
 from macstrap.commands.setup_server_mode import cmd_setup_server_mode
 from macstrap.commands.upgrade_python import cmd_upgrade_python
+from macstrap.compat import REMOTE_INSTALL_HINT
 
 # Remote commands may fail to import on Python 3.9 without ansible-core.
 # All current remote modules import fine on 3.9, but wrap defensively so
@@ -38,9 +39,8 @@ def _make_stub(name: str) -> click.Command:
     def stub(**kwargs):  # type: ignore[no-untyped-def]
         console.print(
             f"[red]\u2717[/]  [bold]{name}[/] requires Python 3.10+ and ansible-core.\n\n"
-            "    To set up:\n"
-            "      1. [cyan]macstrap local upgrade-python[/]\n"
-            "      2. [cyan]pip install macstrap\\[remote][/]\n"
+            "    With Python 3.9, run [cyan]macstrap local upgrade-python[/] first. Then:\n"
+            + REMOTE_INSTALL_HINT
         )
         raise SystemExit(1)
     return stub

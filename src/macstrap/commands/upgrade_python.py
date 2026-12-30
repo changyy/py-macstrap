@@ -12,6 +12,7 @@ from rich.console import Console
 
 from macstrap import MIN_PYTHON_REMOTE
 from macstrap.commands.install_brew import _brew_installed, _add_shellenv, _BREW_BIN, _INSTALL_URL
+from macstrap.compat import REMOTE_INSTALL_HINT
 
 console = Console()
 
@@ -81,7 +82,7 @@ def cmd_upgrade_python() -> None:
             console.print(
                 "  [yellow]\u26a0[/]  ansible-core is not installed.\n"
                 "    To enable remote commands:\n"
-                "      [cyan]pip install macstrap\\[remote][/]\n"
+                + REMOTE_INSTALL_HINT
             )
         return
 
@@ -121,8 +122,10 @@ def cmd_upgrade_python() -> None:
 
     console.print(
         "[bold]Next steps:[/]\n\n"
-        "  1. Exit the current venv and start a new shell (so Homebrew Python takes effect):\n"
-        "       [cyan]deactivate && exec zsh[/]\n\n"
-        "  2. Reinstall macstrap with remote support:\n"
-        f"       [cyan]{_BREW_PYTHON3} -m pip install macstrap\\[remote][/]\n"
+        "  1. Reinstall macstrap with remote support, using the new Python:\n"
+        f"       [cyan]{_BREW_PYTHON3} -m venv --clear ~/.macstrap/venv[/]\n"
+        "       [cyan]~/.macstrap/venv/bin/pip install 'macstrap\\[remote]'[/]\n\n"
+        "  2. Open a new terminal. If macstrap is not found, add "
+        "[cyan]~/.macstrap/venv/bin[/] to your PATH.\n",
+        soft_wrap=True,
     )

@@ -17,6 +17,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
 from macstrap.store import get_store
 from macstrap.volumes import Volume, build_check_script
@@ -332,7 +333,7 @@ def cmd_run(
         console.print(
             "[red]✗[/]  ansible-playbook not found in PATH.\n"
             "    Remote commands require ansible-core:\n\n"
-            "      [cyan]pip install macstrap\\[remote][/]\n"
+            + REMOTE_INSTALL_HINT
         )
         raise SystemExit(1)
 

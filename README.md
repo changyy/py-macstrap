@@ -151,11 +151,16 @@ Ensure Python meets the minimum version for remote commands (currently 3.10+):
   Current Python: 3.9.6
   Required:       3.10+ (for remote commands)
 
-  Installing python@3.12 via Homebrew...
-✓  Python 3.12.x installed via Homebrew.
+  Installing python3 via Homebrew...
+✓  Python 3.x.x installed via Homebrew.
 
-Next step: reinstall macstrap with remote support using the new Python:
-  /opt/homebrew/bin/python3 -m pip install macstrap[remote]
+Next steps:
+
+  1. Reinstall macstrap with remote support, using the new Python:
+       /opt/homebrew/bin/python3 -m venv --clear ~/.macstrap/venv
+       ~/.macstrap/venv/bin/pip install 'macstrap[remote]'
+
+  2. Open a new terminal. If macstrap is not found, add ~/.macstrap/venv/bin to your PATH.
 ```
 
 If Python already meets the requirement:
