@@ -1,12 +1,13 @@
 #!/bin/bash
 # Prepare a fresh Mac so macstrap can manage it from another computer.
-# Turns off sleep while plugged in, turns on Remote Login (SSH) and, if asked,
-# sets the hostname and turns on Screen Sharing (VNC). Installs nothing.
+# Sets the hostname, turns off sleep while plugged in, turns on Remote Login (SSH)
+# and, with --vnc, Screen Sharing. Installs nothing.
 #
 # Usage, in Terminal on the new Mac:
 #   curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- mac-mini-01
 #
 # Options after "bash -s --":  [--vnc] [HOSTNAME]
+# Without HOSTNAME it asks for one, except over SSH.
 #
 # Safe to run again. Once everything is set it changes nothing and needs no
 # password, so it can be repeated over SSH to read the result from there.
@@ -29,6 +30,26 @@ need_sudo() {
 
 port_open() {
     nc -z -w 2 localhost "$1" >/dev/null 2>&1
+}
+
+valid_hostname() {
+    [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]
+}
+
+# Prints the chosen name, or nothing to keep the current one. Uses the terminal
+# directly because stdin is the script itself under `curl ... | bash`.
+ask_hostname() {
+    local reply
+    while :; do
+        printf '  Hostname, for example mac-mini-01 [%s]: ' "$(scutil --get LocalHostName 2>/dev/null)" >/dev/tty
+        IFS= read -r reply </dev/tty || return
+        [ -n "$reply" ] || return
+        if valid_hostname "$reply"; then
+            echo "$reply"
+            return
+        fi
+        echo "  Use only letters, digits and '-'." >/dev/tty
+    done
 }
 
 set_hostname() {
@@ -112,7 +133,7 @@ main() {
     [ "$(uname -s)" = Darwin ] || fail "This script only runs on macOS."
     [ "$(id -u)" -ne 0 ] || fail "Run this as your normal account, without sudo."
     if [ -n "$name" ]; then
-        [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] ||
+        valid_hostname "$name" ||
             fail "Invalid hostname '$name': use letters, digits and '-' (for example mac-mini-01)."
     fi
     user="$(id -un)"
@@ -125,6 +146,9 @@ main() {
     echo "  macstrap bootstrap"
     echo "  =================="
     echo ""
+    if [ -z "$name" ] && [ -z "${SSH_CONNECTION:-}" ] && { : >/dev/tty; } 2>/dev/null; then
+        name="$(ask_hostname)"
+    fi
     [ -z "$name" ] || set_hostname "$name"
     disable_sleep
     enable_ssh

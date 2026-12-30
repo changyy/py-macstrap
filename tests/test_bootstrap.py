@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import pty
 import subprocess
 from pathlib import Path
 
@@ -63,7 +65,23 @@ class Mac:
             env={"PATH": f"{self.bin}:/bin:/usr/bin",
                  **({"SSH_CONNECTION": "192.0.2.1 5 192.0.2.10 22"} if over_ssh else {})},
             capture_output=True, text=True, timeout=20,
+            start_new_session=True,  # no terminal, so it cannot ask for a hostname
         )
+
+    def run_in_terminal(self, answers: str, **env: str) -> tuple[int, str]:
+        """Like `curl ... | bash` typed in Terminal: stdin is the script, /dev/tty the user."""
+        pid, tty = pty.fork()
+        if pid == 0:
+            os.execve("/bin/bash", ["bash", "-c", f'/bin/cat "{SCRIPT}" | /bin/bash'],
+                      {"PATH": f"{self.bin}:/bin:/usr/bin", **env})
+        os.write(tty, answers.encode())
+        output = b""
+        try:
+            while chunk := os.read(tty, 4096):
+                output += chunk
+        except OSError:  # Linux reports EOF on a pty this way
+            pass
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), output.decode()
 
     def calls(self) -> list[str]:
         """Commands that change something, without the password prompts."""
@@ -114,6 +132,25 @@ def test_hostname_is_optional(mac: Mac) -> None:
     assert r.returncode == 0
     assert mac.calls() == ["pmset -c sleep 0", "systemsetup -setremotelogin on"]
     assert "Mac-mini.local" in r.stdout
+
+
+def test_asks_for_a_hostname(mac: Mac) -> None:
+    code, output = mac.run_in_terminal("bad name\nmac-mini-07\n")
+    assert code == 0, output
+    assert "[Mac-mini]:" in output and "Use only letters" in output
+    assert "scutil --set LocalHostName mac-mini-07" in mac.calls()
+    assert "ssh tester@mac-mini-07.local" in output
+
+
+def test_enter_keeps_the_current_hostname(mac: Mac) -> None:
+    code, output = mac.run_in_terminal("\n")
+    assert code == 0, output
+    assert not [c for c in mac.calls() if c.startswith("scutil")]
+
+
+def test_never_asks_over_ssh(mac: Mac) -> None:
+    code, output = mac.run_in_terminal("", SSH_CONNECTION="x")
+    assert code == 0 and "for example" not in output
 
 
 def test_falls_back_to_system_settings(mac: Mac) -> None:

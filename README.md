@@ -19,13 +19,19 @@ Do this once, with a display and keyboard attached:
 
 1. Finish the macOS setup assistant and create an **administrator** account with a password (macstrap needs `sudo`).
 2. Connect it to the network. Ethernet is recommended for an always-on Mac.
-3. Open Terminal and run this with the hostname you want. It sets the hostname, turns off sleep while plugged in, turns on **Remote Login** (SSH) and prints the account and address to connect to. It installs nothing, and you can [read it first](https://github.com/changyy/py-macstrap/blob/main/bootstrap.sh):
+3. Open Terminal and run this. It asks for a hostname (for example `mac-mini-01`), turns off sleep while plugged in, turns on **Remote Login** (SSH) and prints the account and address to connect to. It installs nothing, and you can [read it first](https://github.com/changyy/py-macstrap/blob/main/bootstrap.sh):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- mac-mini-01
+curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash
 ```
 
-Add `--vnc` before the hostname to turn on **Screen Sharing** too, for apps that need the desktop. Log in with your macOS account; no separate VNC password is set, because those are limited to 8 characters.
+To skip the question, pass the hostname yourself. Add `--vnc` to turn on **Screen Sharing** too, for apps that need the desktop:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- --vnc mac-mini-01
+```
+
+For Screen Sharing, log in with your macOS account; no separate VNC password is set, because those are limited to 8 characters.
 
 If macOS does not let Terminal turn on one of these services, the script opens **System Settings → General → Sharing** and waits for you to switch it on. You can also do all of this by hand there: set the local hostname, turn on **Remote Login** and make sure your account is allowed to connect.
 
