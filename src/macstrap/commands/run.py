@@ -192,6 +192,13 @@ def _build_workspace(
 
 # ── community.general collection ──────────────────────────────────────────
 
+# Used when galaxy.ansible.com is down. Pinned, because the default branch is
+# the development version.
+_COLLECTION_FALLBACK = (
+    "git+https://github.com/ansible-collections/community.general.git,14.1.0"
+)
+
+
 def _ensure_collection() -> None:
     """Install community.general if it is not already present."""
     result = subprocess.run(
@@ -201,10 +208,17 @@ def _ensure_collection() -> None:
     )
     if "community.general" not in result.stdout:
         console.print("[dim]  Installing community.general collection (one-time)...[/]")
-        subprocess.run(
-            ["ansible-galaxy", "collection", "install", "community.general"],
-            check=True,
+        install = ["ansible-galaxy", "collection", "install"]
+        if subprocess.run([*install, "community.general"]).returncode == 0:
+            return
+        console.print(
+            "\n[yellow]⚠[/]  Ansible Galaxy is not available. Installing from GitHub instead...\n"
         )
+        if subprocess.run([*install, "--no-deps", _COLLECTION_FALLBACK]).returncode != 0:
+            raise click.ClickException(
+                "Could not install the community.general collection from Ansible Galaxy or GitHub.\n"
+                "The remote Mac was not changed. Check the network connection and run this again."
+            )
 
 
 # ── Pretty summary panel ───────────────────────────────────────────────────
