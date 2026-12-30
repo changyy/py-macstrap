@@ -31,7 +31,7 @@ To skip the question, pass the hostname yourself. Add `--vnc` to turn on **Scree
 curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- --vnc mac-mini-01
 ```
 
-For Screen Sharing, log in with your macOS account; no separate VNC password is set, because those are limited to 8 characters.
+For Screen Sharing, log in with your macOS account; no separate VNC password is set, because those are limited to 8 characters. **Remote Management** is not needed: it is for Apple Remote Desktop and replaces Screen Sharing when turned on.
 
 If macOS does not let Terminal turn on one of these services, the script opens **System Settings → General → Sharing** and waits for you to switch it on. You can also do all of this by hand there: set the local hostname, turn on **Remote Login** and make sure your account is allowed to connect.
 

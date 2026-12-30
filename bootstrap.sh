@@ -115,6 +115,13 @@ enable_vnc() {
     echo "  ✓  Screen Sharing (VNC) is on"
 }
 
+# The group only exists when access is limited to selected users.
+check_access() {
+    dseditgroup -o read "$2" >/dev/null 2>&1 || return 0
+    dseditgroup -o checkmember -m "$1" "$2" >/dev/null 2>&1 ||
+        echo "  !  '$1' may not connect. Allow it in System Settings > General > Sharing > $3."
+}
+
 # Everything runs from main, called on the last line, so a download that is cut
 # off halfway does nothing.
 main() {
@@ -154,10 +161,15 @@ main() {
     enable_ssh
     [ -z "$vnc" ] || enable_vnc
 
-    # This group only exists when access is limited to selected users.
-    if dseditgroup -o read com.apple.access_ssh >/dev/null 2>&1 &&
-        ! dseditgroup -o checkmember -m "$user" com.apple.access_ssh >/dev/null 2>&1; then
-        echo "  !  '$user' may not log in over SSH. Allow it in the Remote Login options."
+    check_access "$user" com.apple.access_ssh "Remote Login"
+    if port_open 5900; then
+        # Remote Management replaces Screen Sharing and has its own user list.
+        if pgrep -x ARDAgent >/dev/null 2>&1; then
+            echo "  !  Remote Management is on and controls Screen Sharing."
+            echo "     If you cannot connect, turn it off and use Screen Sharing instead."
+        else
+            check_access "$user" com.apple.access_screensharing "Screen Sharing"
+        fi
     fi
 
     host="$(scutil --get LocalHostName 2>/dev/null).local"

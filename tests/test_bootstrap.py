@@ -41,6 +41,7 @@ class Mac:
             "open": f'echo "open $*" >> "{self.log}"; touch "{self.ssh}" "{self.vnc}"',
             "sleep": "exit 0",
             "dseditgroup": "exit 1",
+            "pgrep": "exit 1",
             "route": 'echo "  interface: en0"',
             "ipconfig": "echo 192.0.2.10",
             "ssh-keygen": 'echo "256 SHA256:abc host (ED25519)"',
@@ -200,6 +201,23 @@ def test_vnc_falls_back_to_system_settings(mac: Mac) -> None:
     r = mac.run("--vnc")
     assert r.returncode == 0
     assert "General > Sharing > Screen Sharing" in r.stdout
+
+
+@pytest.mark.parametrize("group, pane", [
+    ("com.apple.access_ssh", "Remote Login"),
+    ("com.apple.access_screensharing", "Screen Sharing"),
+])
+def test_warns_when_the_account_is_not_allowed(mac: Mac, group: str, pane: str) -> None:
+    assert "may not connect" not in mac.run("--vnc").stdout
+    mac.fake("dseditgroup", f'[ "$2" = read ] && [ "$3" = {group} ]')
+    assert f"'tester' may not connect. Allow it in System Settings > General > Sharing > {pane}." \
+        in mac.run("--vnc").stdout
+
+
+def test_reports_remote_management(mac: Mac) -> None:
+    assert "Remote Management" not in mac.run("--vnc").stdout
+    mac.fake("pgrep", "exit 0")
+    assert "Remote Management is on" in mac.run("--vnc").stdout
 
 
 def test_requires_an_administrator(mac: Mac) -> None:
