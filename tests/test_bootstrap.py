@@ -1,0 +1,176 @@
+"""bootstrap.sh, run with fake system commands so the real Mac is never changed."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "bootstrap.sh"
+
+
+class Mac:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        self.ssh = root / "ssh-on"
+        self.vnc = root / "vnc-on"
+        self.power = root / "power"
+        self.power.write_text("Battery Power:\n sleep 0\nAC Power:\n displaysleep 10\n sleep 1\n")
+        self.log = root / "calls.log"
+        self.log.touch()
+        fakes = {
+            "uname": "echo Darwin",
+            "id": 'case "$1" in -u) echo 501;; -un) echo tester;; -Gn) echo "staff admin";; esac',
+            "sudo": f'[ "$1" = -n ] && exit 1; '
+                    f'[ "$1" = -v ] && {{ echo "sudo -v" >> "{self.log}"; exit 0; }}; exec "$@"',
+            "scutil": f'if [ "$1" = --get ]; then cat "{root}/$2"; '
+                      f'else echo "scutil $*" >> "{self.log}"; echo "$3" > "{root}/$2"; fi',
+            "systemsetup": f'echo "systemsetup $*" >> "{self.log}"; touch "{self.ssh}"',
+            "nc": f'case "$*" in *" 22") [ -e "{self.ssh}" ];; '
+                  f'*" 5900") [ -e "{self.vnc}" ];; esac',
+            "launchctl": f'echo "launchctl $*" >> "{self.log}"; '
+                         f'[ "$1" = bootstrap ] && touch "{self.vnc}"',
+            "pmset": f'if [ "$1" = -g ]; then cat "{self.power}"; else '
+                     f'echo "pmset $*" >> "{self.log}"; '
+                     f'printf "AC Power:\\n sleep 0\\n" > "{self.power}"; fi',
+            "open": f'echo "open $*" >> "{self.log}"; touch "{self.ssh}" "{self.vnc}"',
+            "sleep": "exit 0",
+            "dseditgroup": "exit 1",
+            "route": 'echo "  interface: en0"',
+            "ipconfig": "echo 192.0.2.10",
+            "ssh-keygen": 'echo "256 SHA256:abc host (ED25519)"',
+        }
+        for name, body in fakes.items():
+            self.fake(name, body)
+        for key in ("ComputerName", "LocalHostName"):
+            (root / key).write_text("Mac-mini\n")
+
+    def fake(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(f"#!/bin/bash\n{body}\n")
+        path.chmod(0o755)
+
+    def run(self, *args: str, script: str | None = None,
+            over_ssh: bool = False) -> subprocess.CompletedProcess:
+        # Piped on stdin, like `curl ... | bash -s -- NAME`. /usr/sbin is left
+        # out of PATH so a missing fake fails instead of reaching the real tool.
+        return subprocess.run(
+            ["/bin/bash", "-s", "--", *args],
+            input=script or SCRIPT.read_text(),
+            env={"PATH": f"{self.bin}:/bin:/usr/bin",
+                 **({"SSH_CONNECTION": "192.0.2.1 5 192.0.2.10 22"} if over_ssh else {})},
+            capture_output=True, text=True, timeout=20,
+        )
+
+    def calls(self) -> list[str]:
+        """Commands that change something, without the password prompts."""
+        return [c for c in self.log.read_text().splitlines() if c != "sudo -v"]
+
+
+@pytest.fixture
+def mac(tmp_path: Path) -> Mac:
+    return Mac(tmp_path)
+
+
+def test_sets_hostname_and_enables_ssh(mac: Mac) -> None:
+    r = mac.run("mac-mini-01")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert mac.calls() == [
+        "scutil --set ComputerName mac-mini-01",
+        "scutil --set LocalHostName mac-mini-01",
+        "scutil --set HostName mac-mini-01",
+        "pmset -c sleep 0",
+        "systemsetup -setremotelogin on",
+    ]
+    assert "ssh tester@mac-mini-01.local 'curl -fsSL https://" in r.stdout
+    assert "192.0.2.10" in r.stdout and "SHA256:abc" in r.stdout
+
+
+@pytest.mark.parametrize("args", [[], ["mac-mini-01"]])
+def test_second_run_over_ssh_needs_no_password(mac: Mac, args: list[str]) -> None:
+    mac.run("mac-mini-01")
+    mac.log.write_text("")
+    mac.fake("sudo", f'echo "sudo $*" >> "{mac.log}"; exit 1')
+    r = mac.run(*args, over_ssh=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert mac.log.read_text() == ""
+    assert "pipx install --include-deps 'macstrap[remote]'" in r.stdout
+    assert "macstrap ssh-auth mac-mini-01.local --user tester" in r.stdout
+
+
+def test_change_over_ssh_without_a_terminal_explains(mac: Mac) -> None:
+    mac.ssh.touch()
+    mac.fake("sudo", "exit 1")
+    r = mac.run("mac-mini-02", over_ssh=True)
+    assert r.returncode == 1 and "ssh -t" in r.stderr
+    assert mac.calls() == []
+
+
+def test_hostname_is_optional(mac: Mac) -> None:
+    r = mac.run()
+    assert r.returncode == 0
+    assert mac.calls() == ["pmset -c sleep 0", "systemsetup -setremotelogin on"]
+    assert "Mac-mini.local" in r.stdout
+
+
+def test_falls_back_to_system_settings(mac: Mac) -> None:
+    """Without Full Disk Access systemsetup exits 0 but changes nothing."""
+    mac.fake("systemsetup", "exit 0")
+    r = mac.run()
+    assert r.returncode == 0
+    assert "General > Sharing > Remote Login" in r.stdout
+    assert mac.calls()[-1].startswith("open x-apple.systempreferences:")
+
+
+def test_fails_when_ssh_stays_off(mac: Mac) -> None:
+    mac.fake("systemsetup", "exit 0")
+    mac.fake("open", "exit 0")
+    r = mac.run()
+    assert r.returncode == 1
+    assert "still off" in r.stderr and "ssh-auth" not in r.stdout
+
+
+@pytest.mark.parametrize("name", ["mac mini", "mini-", "mini.local", "a;b", "x" * 64])
+def test_rejects_invalid_hostname(mac: Mac, name: str) -> None:
+    r = mac.run(name)
+    assert r.returncode == 1 and "Invalid hostname" in r.stderr
+    assert mac.calls() == []
+
+
+@pytest.mark.parametrize("args", [["--vcn"], ["-mini"], ["one", "two"]])
+def test_rejects_bad_arguments(mac: Mac, args: list[str]) -> None:
+    assert mac.run(*args).returncode == 1
+    assert mac.calls() == []
+
+
+def test_vnc_is_opt_in(mac: Mac) -> None:
+    assert "vnc://" not in mac.run("mac-mini-01").stdout
+    assert not mac.vnc.exists()
+    r = mac.run("--vnc")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert mac.vnc.exists()
+    # Later runs report it without the option.
+    assert "vnc://tester@mac-mini-01.local" in mac.run(over_ssh=True).stdout
+
+
+def test_vnc_falls_back_to_system_settings(mac: Mac) -> None:
+    mac.fake("launchctl", "exit 1")
+    r = mac.run("--vnc")
+    assert r.returncode == 0
+    assert "General > Sharing > Screen Sharing" in r.stdout
+
+
+def test_requires_an_administrator(mac: Mac) -> None:
+    mac.fake("id", 'case "$1" in -u) echo 502;; -un) echo worker;; -Gn) echo staff;; esac')
+    r = mac.run("mac-mini-01")
+    assert r.returncode == 1 and "not an administrator" in r.stderr
+    assert mac.calls() == []
+
+
+def test_truncated_download_does_nothing(mac: Mac) -> None:
+    text = SCRIPT.read_text()
+    mac.run("mac-mini-01", script=text[: text.rindex('main "$@"')])
+    assert mac.calls() == []

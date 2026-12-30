@@ -19,7 +19,23 @@ Do this once, with a display and keyboard attached:
 
 1. Finish the macOS setup assistant and create an **administrator** account with a password (macstrap needs `sudo`).
 2. Connect it to the network. Ethernet is recommended for an always-on Mac.
-3. In **System Settings → General → Sharing**, set the local hostname (for example `mini-01`) and turn on **Remote Login**. Make sure your account is allowed to connect.
+3. Open Terminal and run this with the hostname you want. It sets the hostname, turns off sleep while plugged in, turns on **Remote Login** (SSH) and prints the account and address to connect to. It installs nothing, and you can [read it first](https://github.com/changyy/py-macstrap/blob/main/bootstrap.sh):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- mac-mini-01
+```
+
+Add `--vnc` before the hostname to turn on **Screen Sharing** too, for apps that need the desktop. Log in with your macOS account; no separate VNC password is set, because those are limited to 8 characters.
+
+If macOS does not let Terminal turn on one of these services, the script opens **System Settings → General → Sharing** and waits for you to switch it on. You can also do all of this by hand there: set the local hostname, turn on **Remote Login** and make sure your account is allowed to connect.
+
+The script can be run again at any time. Repeat it from the controller to get the result there, ready to copy:
+
+```bash
+ssh <account>@mac-mini-01.local 'curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash'
+```
+
+Once everything is set, it changes nothing and only asks for the SSH login password. To change the hostname over SSH, use `ssh -t` and add `-s -- <hostname>` after `bash`.
 
 Some setups need a little more:
 
@@ -50,11 +66,11 @@ export PATH="$HOME/.macstrap/venv/bin:$PATH"   # add this line to your shell pro
 ### Step 3: Set up the new Mac from the controller
 
 ```bash
-macstrap init --dir my-mac                                 # create package + settings files, then edit them
-macstrap ssh-auth mini-01.local --user <account>           # copy your SSH key, store the sudo password
-macstrap run --check --dir my-mac mini-01.local            # preview
-macstrap run --dir my-mac mini-01.local                    # apply
-macstrap verify --dir my-mac mini-01.local                 # check the result
+macstrap init --dir my-mac                                     # create package + settings files, then edit them
+macstrap ssh-auth mac-mini-01.local --user <account>           # copy your SSH key, store the sudo password
+macstrap run --check --dir my-mac mac-mini-01.local            # preview
+macstrap run --dir my-mac mac-mini-01.local                    # apply
+macstrap verify --dir my-mac mac-mini-01.local                 # check the result
 ```
 
 On a Mac without Command Line Tools the preview ends after the bootstrap phase, because Python is not available yet. To preview the roles as well, install the tools first with `xcode-select --install` on the new Mac.
