@@ -116,7 +116,9 @@ def test_second_run_over_ssh_needs_no_password(mac: Mac, args: list[str]) -> Non
     assert r.returncode == 0, r.stdout + r.stderr
     assert mac.log.read_text() == ""
     assert "pipx install --include-deps 'macstrap[remote]'" in r.stdout
+    assert "macstrap init --dir mac-mini-01 " in r.stdout
     assert "macstrap ssh-auth mac-mini-01.local --user tester" in r.stdout
+    assert "macstrap run --dir mac-mini-01 mac-mini-01.local" in r.stdout
 
 
 def test_change_over_ssh_without_a_terminal_explains(mac: Mac) -> None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 
 console = Console()
@@ -235,5 +236,6 @@ def cmd_init(target_dir: str, force: bool, examples: bool) -> None:
             "  3. [cyan]macstrap run --config examples/ai-cli <host>[/]  – try an example config"
         )
     else:
-        console.print("  3. [cyan]macstrap run <host>[/]        – run setup on the remote Mac")
+        where = "" if target_dir == "." else f"--dir {escape(target_dir)} "
+        console.print(f"  3. [cyan]macstrap run {where}<host>[/]  – run setup on the remote Mac")
     console.print()

@@ -361,7 +361,7 @@ You can register multiple machines — each gets its own credential entry.
 % macstrap run --config examples/ai-cli --config examples/openclaw 192.168.1.100
 ```
 
-macstrap connects over SSH, reads your `settings.toml` and package files, and installs everything that isn't already there. First run takes 30-60 minutes (MacPorts compiles from source). Subsequent runs take about 1 minute.
+Without `--dir`, the config files are read from the current directory; if there are none, the run stops before connecting. macstrap connects over SSH, reads your `settings.toml` and package files, and installs everything that isn't already there. First run takes 30-60 minutes (MacPorts compiles from source). Subsequent runs take about 1 minute.
 
 **SSH user resolution order** (highest priority first):
 

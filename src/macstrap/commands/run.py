@@ -26,6 +26,10 @@ console = Console()
 
 # ── Package file helpers ───────────────────────────────────────────────────
 
+def _has_config(path: Path) -> bool:
+    return (path / "settings.toml").exists() or any(path.glob("packages-*.txt"))
+
+
 def _parse_pkg_file(path: Path) -> list[str]:
     """Read a package file, stripping comments and blank lines."""
     if not path.exists():
@@ -311,6 +315,16 @@ def cmd_run(
     require_remote()
 
     store = get_store()
+
+    # Without config files the defaults would still apply, for example replacing
+    # ~/.zshrc on the target. Don't do that just because of the current directory.
+    if not package_dir and not _has_config(Path(".")):
+        raise click.ClickException(
+            f"No settings.toml or packages-*.txt in {Path('.').resolve()}.\n"
+            "Create a config directory and pass it with --dir:\n\n"
+            "  macstrap init --dir my-mac\n"
+            "  macstrap run --dir my-mac <host>"
+        )
 
     # ── Resolve host (support user@host syntax) ────────────────────────────
     raw_host = host or store.get_target()

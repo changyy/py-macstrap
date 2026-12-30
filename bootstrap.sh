@@ -174,7 +174,10 @@ main() {
     if [ -n "${SSH_CONNECTION:-}" ]; then
         echo "  Next, on the computer that will manage this Mac:"
         echo "    pipx install --include-deps 'macstrap[remote]'"
+        echo "    macstrap init --dir ${host%.local}      # config files for this Mac, edit them"
         echo "    macstrap ssh-auth $host --user $user"
+        echo "    macstrap run --check --dir ${host%.local} $host      # preview"
+        echo "    macstrap run --dir ${host%.local} $host"
     else
         echo "  Next, run this on the computer that will manage this Mac."
         echo "  It shows this result there, with the commands to continue:"
