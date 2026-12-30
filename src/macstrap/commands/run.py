@@ -196,6 +196,16 @@ def _build_workspace(
 
 # ── community.general collection ──────────────────────────────────────────
 
+def _ansible_env() -> dict[str, str]:
+    """Hide the DSA deprecation notice ansible-core triggers on every start.
+
+    Only that message is ignored; filters set by the user are kept.
+    """
+    quiet = "ignore:DSA is deprecated"
+    current = os.environ.get("PYTHONWARNINGS")
+    return {**os.environ, "PYTHONWARNINGS": f"{current},{quiet}" if current else quiet}
+
+
 # Used when galaxy.ansible.com is down. Pinned, because the default branch is
 # the development version.
 _COLLECTION_FALLBACK = (
@@ -209,16 +219,18 @@ def _ensure_collection() -> None:
         ["ansible-galaxy", "collection", "list", "community.general"],
         capture_output=True,
         text=True,
+        env=_ansible_env(),
     )
     if "community.general" not in result.stdout:
         console.print("[dim]  Installing community.general collection (one-time)...[/]")
         install = ["ansible-galaxy", "collection", "install"]
-        if subprocess.run([*install, "community.general"]).returncode == 0:
+        if subprocess.run([*install, "community.general"], env=_ansible_env()).returncode == 0:
             return
         console.print(
             "\n[yellow]⚠[/]  Ansible Galaxy is not available. Installing from GitHub instead...\n"
         )
-        if subprocess.run([*install, "--no-deps", _COLLECTION_FALLBACK]).returncode != 0:
+        fallback = [*install, "--no-deps", _COLLECTION_FALLBACK]
+        if subprocess.run(fallback, env=_ansible_env()).returncode != 0:
             raise click.ClickException(
                 "Could not install the community.general collection from Ansible Galaxy or GitHub.\n"
                 "The remote Mac was not changed. Check the network connection and run this again."
@@ -410,7 +422,7 @@ def cmd_run(
         if tag:
             cmd.extend(["--tags", ",".join(tag)])
 
-        result = subprocess.run(cmd, cwd=str(tmp))
+        result = subprocess.run(cmd, cwd=str(tmp), env=_ansible_env())
 
     # ── Offer to save password after successful run ───────────────────────
     if result.returncode == 0 and password_from_prompt:
