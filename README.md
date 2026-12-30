@@ -25,7 +25,7 @@ Do this once, with a display and keyboard attached:
 curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash
 ```
 
-To skip the question, pass the hostname yourself. Add `--vnc` to turn on **Screen Sharing** too, for apps that need the desktop:
+To skip the question, pass the hostname yourself. Add `--vnc` to set up **Screen Sharing** too, for apps that need the desktop. macOS only accepts this switch by hand, so the script opens the settings on the new Mac and waits:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/changyy/py-macstrap/main/bootstrap.sh | bash -s -- --vnc mac-mini-01

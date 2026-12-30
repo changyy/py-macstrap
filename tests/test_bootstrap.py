@@ -33,8 +33,7 @@ class Mac:
             "systemsetup": f'echo "systemsetup $*" >> "{self.log}"; touch "{self.ssh}"',
             "nc": f'case "$*" in *" 22") [ -e "{self.ssh}" ];; '
                   f'*" 5900") [ -e "{self.vnc}" ];; esac',
-            "launchctl": f'echo "launchctl $*" >> "{self.log}"; '
-                         f'[ "$1" = bootstrap ] && touch "{self.vnc}"',
+            "launchctl": f'echo "launchctl $*" >> "{self.log}"',
             "pmset": f'if [ "$1" = -g ]; then cat "{self.power}"; else '
                      f'echo "pmset $*" >> "{self.log}"; '
                      f'printf "AC Power:\\n sleep 0\\n" > "{self.power}"; fi',
@@ -196,11 +195,14 @@ def test_vnc_is_opt_in(mac: Mac) -> None:
     assert "vnc://tester@mac-mini-01.local" in mac.run(over_ssh=True).stdout
 
 
-def test_vnc_falls_back_to_system_settings(mac: Mac) -> None:
-    mac.fake("launchctl", "exit 1")
+def test_vnc_is_only_turned_on_by_hand(mac: Mac) -> None:
+    """launchctl opens the port, but macOS then refuses every login."""
+    mac.run()
+    mac.log.write_text("")
     r = mac.run("--vnc")
     assert r.returncode == 0
     assert "General > Sharing > Screen Sharing" in r.stdout
+    assert [c.split()[0] for c in mac.calls()] == ["open"]
 
 
 @pytest.mark.parametrize("group, pane", [

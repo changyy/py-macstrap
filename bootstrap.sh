@@ -74,12 +74,10 @@ disable_sleep() {
     echo "  ✓  Never sleeps while plugged in"
 }
 
-# Wait until PORT answers; if it does not, let the user flip the switch.
-wait_for_service() {
+# Open the Sharing pane on this Mac and wait until PORT answers.
+wait_for_switch() {
     local port="$1" label="$2" waited=0
-    port_open "$port" && return
-    echo "  !  macOS did not allow Terminal to turn on $label."
-    echo "     Turn it on in the window that opens now:"
+    echo "     Turn it on in the window that opens now on this Mac's own screen:"
     echo "       System Settings > General > Sharing > $label"
     echo "     Waiting up to 5 minutes (Ctrl-C to stop) ..."
     open "x-apple.systempreferences:com.apple.Sharing-Settings.extension" >/dev/null 2>&1
@@ -97,22 +95,25 @@ enable_ssh() {
         # granted. The exit code is not reliable, so check the port instead.
         sudo systemsetup -setremotelogin on >/dev/null 2>&1
         sleep 2
-        wait_for_service 22 "Remote Login"
+        if ! port_open 22; then
+            echo "  !  macOS did not allow Terminal to turn on Remote Login."
+            wait_for_switch 22 "Remote Login"
+        fi
     fi
     echo "  ✓  Remote Login (SSH) is on"
 }
 
+# Only the switch in System Settings grants control of the screen. Starting the
+# service with launchctl opens the port, but every login is then refused with
+# "Screen Sharing is not permitted".
 # No separate VNC password: those are limited to 8 characters. Screen Sharing
 # accepts the macOS account instead.
 enable_vnc() {
     if ! port_open 5900; then
-        need_sudo
-        sudo launchctl enable system/com.apple.screensharing >/dev/null 2>&1
-        sudo launchctl bootstrap system /System/Library/LaunchDaemons/com.apple.screensharing.plist >/dev/null 2>&1
-        sleep 2
-        wait_for_service 5900 "Screen Sharing"
+        echo "  !  macOS only allows Screen Sharing to be turned on by hand."
+        wait_for_switch 5900 "Screen Sharing"
     fi
-    echo "  ✓  Screen Sharing (VNC) is on"
+    echo "  ✓  Screen Sharing (VNC) is running"
 }
 
 # The group only exists when access is limited to selected users.
@@ -169,6 +170,8 @@ main() {
             echo "     If you cannot connect, turn it off and use Screen Sharing instead."
         else
             check_access "$user" com.apple.access_screensharing "Screen Sharing"
+            echo "     If a login says \"not permitted\", turn Screen Sharing off and on again in"
+            echo "     System Settings > General > Sharing on this Mac."
         fi
     fi
 
