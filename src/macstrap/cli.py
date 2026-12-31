@@ -22,6 +22,7 @@ try:
     from macstrap.commands.init import cmd_init
     from macstrap.commands.run import cmd_run
     from macstrap.commands.ssh_auth import cmd_ssh_auth
+    from macstrap.commands.vault import vault_group
     from macstrap.commands.verify import cmd_verify
     _REMOTE_AVAILABLE = True
 except ImportError:
@@ -68,6 +69,7 @@ def main() -> None:
       macstrap ssh-auth <host>             store sudo password
       macstrap run [host]                  apply setup to a Mac
       macstrap verify [host]               check packages are installed
+      macstrap vault                       keep secrets in an encrypted file
       macstrap list                        show registered hosts
       macstrap delete <host>               remove credentials for a host
       macstrap delete-all                  remove all credentials
@@ -106,9 +108,11 @@ if _REMOTE_AVAILABLE:
     main.add_command(cmd_ssh_auth,   name="ssh-auth")
     main.add_command(cmd_run,        name="run")
     main.add_command(cmd_verify,     name="verify")
+    main.add_command(vault_group,    name="vault")
     main.add_command(cmd_list,       name="list")
     main.add_command(cmd_delete,     name="delete")
     main.add_command(cmd_delete_all, name="delete-all")
 else:
-    for _name in ("init", "ssh-auth", "run", "verify", "list", "delete", "delete-all"):
+    for _name in ("init", "ssh-auth", "run", "verify", "vault", "list", "delete",
+                  "delete-all"):
         main.add_command(_make_stub(_name), name=_name)

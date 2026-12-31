@@ -18,8 +18,8 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap import delivery, screensharing, tunnel
 from macstrap import macos as macos_prefs
-from macstrap import screensharing, tunnel
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -453,6 +453,13 @@ def cmd_run(
     # ── Print summary ──────────────────────────────────────────────────────
     _print_summary(effective_host, effective_user, pkg_dirs, packages, settings, tag, check)
 
+    chosen = None
+    if (loaded.secrets.keychain or loaded.secrets.files) and (not tag or "secrets" in tag):
+        chosen = delivery.select(loaded.secrets, store)
+        console.print(f"[dim]  vault: {escape(str(chosen.vault_path))}[/]\n", soft_wrap=True)
+    elif "secrets" in tag:
+        console.print("[yellow]⚠[/]  No \\[secrets] declared in the config dirs.\n")
+
     tunnel_token = None
     if settings["cloudflared"] and not check and (not tag or {"cloudflared", "tunnel"} & set(tag)):
         tunnel_token = _get_tunnel_token(effective_host, effective_user)
@@ -487,6 +494,17 @@ def cmd_run(
 
         result = subprocess.run(cmd, cwd=str(tmp), env=_ansible_env())
 
+    # ── Secrets: straight over SSH, never through files of the workspace ──
+    exit_code = result.returncode
+    if chosen and exit_code == 0:
+        console.print()
+        failed = delivery.deliver(
+            console, effective_host, effective_user, chosen, password, check, preview=check
+        )
+        exit_code = int(failed)
+    elif chosen:
+        console.print("[yellow]⚠[/]  Secrets were not sent because the setup above failed.")
+
     # ── Offer to save password after successful run ───────────────────────
     if result.returncode == 0 and password_from_prompt:
         if click.confirm(
@@ -496,4 +514,4 @@ def cmd_run(
             store.register(effective_host, password, user=effective_user)
             console.print(f"  [green]\u2713[/]  Credentials saved for {effective_host}.\n")
 
-    sys.exit(result.returncode)
+    sys.exit(exit_code)

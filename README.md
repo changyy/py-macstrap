@@ -313,6 +313,56 @@ clock_seconds = true  # show seconds in the menu bar clock
 
 They run with every `macstrap run`, or alone with `--tag macos`. The menu bar is refreshed only when something changed; apps that are already open may need a restart to show 24-hour time.
 
+#### Secrets
+
+`macstrap vault` keeps passwords, tokens and key files in one encrypted file, and `macstrap run` sends each Mac only the ones it needs.
+
+```
+% macstrap vault init                               # creates .vault and its key
+% macstrap vault backup-key                         # save the key in a password manager
+% macstrap vault set example-token                  # asks for the value
+% macstrap vault add-file example-key ~/Desktop/example_key
+```
+
+Declare the names, never the values, in `settings.toml`:
+
+```toml
+[secrets]
+keychain = ["example-token", "example-app-*"]   # * matches several names
+
+[secrets.files]
+example-key = "~/.ssh/example_key"
+```
+
+```
+% macstrap vault check profiles                     # compare the vault with all settings.toml below profiles/
+% macstrap run --tag secrets --dir my-mac <host>    # or a full run
+```
+
+**Which vault:** `--vault`, then `$MACSTRAP_VAULT`, then `vault = "..."` in `[secrets]` (relative to that file, for `run` and `verify`), then `.vault` in the current directory. Only `init` creates one.
+
+**The vault file** uses the Ansible Vault format; names are encrypted too. Its random key stays in the credential store of this machine. Without a backup of the key the file cannot be opened on another machine. Commit the file only to a private repository: Git keeps old versions, so if the key ever leaks, change every secret in it.
+
+**Checks:** `vault check` lists where each item is used, items that nothing uses, and declared names that are not in the vault. It never prints values. `run` stops before touching the Mac if a declared name is missing, and `verify` reports missing or different values.
+
+**On the target**, text values go into a separate keychain, `macstrap.keychain-db`, which does not lock with the screen. Account and service are both the item name:
+
+```
+% security find-generic-password -a example-token -s example-token -w
+```
+
+On the desktop it is unlocked at login. An SSH session has to unlock it once, with the login password:
+
+```
+% ~/.local/bin/macstrap-unlock
+```
+
+Files are written with mode 600. macstrap does not replace a file it did not write itself. Items you no longer declare stay on the target until you remove them there.
+
+This protects against searching files, accidental commits and copied backups. While the keychain is unlocked, any program running as that user can read it. It also requires that the sudo password is the login keychain's password, which is the macOS default.
+
+**Existing keychain items:** `macstrap vault import --prefix example-` copies generic passwords from this Mac's login keychain if their account and service are the same name. It shows the list and asks first.
+
 #### Private remote access (Cloudflare Tunnel)
 
 The `cloudflared` role lets you reach a Mac from outside your network without opening ports on the router:
@@ -577,6 +627,7 @@ macstrap-target          → current default host
 macstrap-hosts           → comma-separated index of all registered hosts
 macstrap-pass-{host}     → sudo password for a specific host
 macstrap-user-{host}     → SSH username for a specific host
+macstrap-vault-key-{id}  → key of an encrypted vault
 ```
 
 ---

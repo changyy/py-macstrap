@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from macstrap import macos as macos_prefs
-from macstrap import screensharing, tunnel
+from macstrap import delivery, screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -444,6 +444,9 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
         console.print(f"[dim]  {role}: off in settings, {count} package(s) not checked[/]")
     server = settings.server if settings.roles["server"] else {}
     automount = settings.roles["server"] and settings.automount
+    chosen = None
+    if settings.secrets.keychain or settings.secrets.files:
+        chosen = delivery.select(settings.secrets, store)
     script = _build_check_script(packages, server, automount)
     script += build_check_script(settings.volumes)
     script += build_layout_script(settings.volumes)
@@ -477,6 +480,9 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     wrong_macos = bool(settings.macos) and _print_macos(result.stdout, settings.macos)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
     bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
+    bad_secrets = chosen is not None and delivery.deliver(
+        console, effective_host, effective_user, chosen, store.get_pass(effective_host), check=True
+    )
     state = screensharing.parse_state(result.stdout)
     icon = {"ok": "[green]✓[/]", "managed": "[green]✓[/]", "off": "[dim]–[/]"}.get(
         state, "[yellow]⚠[/]"
@@ -485,5 +491,5 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
     failed = has_missing or wrong_power or no_automount or wrong_macos
-    failed = failed or bad_volume or bad_tunnel
+    failed = failed or bad_volume or bad_tunnel or bad_secrets
     sys.exit(1 if failed else 0)

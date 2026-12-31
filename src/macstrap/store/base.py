@@ -29,6 +29,10 @@ class BaseStore(ABC):
     def set(self, key: str, value: str, label: str = "") -> None:
         """Store value under key."""
 
+    def set_private(self, key: str, value: str) -> None:
+        """Like set, for backends where set would show the value to `ps`."""
+        self.set(key, value)
+
     @abstractmethod
     def delete(self, key: str) -> None:
         """Remove key (no-op if not found)."""

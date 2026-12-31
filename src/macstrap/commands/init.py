@@ -44,6 +44,12 @@ cloudflared = false   # private remote access, see [cloudflared]
 # clock_24h = true
 # clock_seconds = true
 
+# Vault items this Mac needs, by name; see `macstrap vault`. Never write values here.
+# [secrets]
+# keychain = ["example-token", "example-app-*"]   # into a separate keychain
+# [secrets.files]
+# example-key = "~/.ssh/example_key"              # as a file only the SSH user can read
+
 # External volumes that must be mounted before anything is installed.
 # [volumes.work]
 # uuid = "..."            # diskutil info /Volumes/<name> | grep 'Volume UUID'

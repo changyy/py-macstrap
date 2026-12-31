@@ -59,7 +59,16 @@ _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
-_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos")
+_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "secrets")
+
+
+@dataclass
+class SecretSettings:
+    """Names of vault items; never values."""
+
+    vault: Path | None = None
+    keychain: list[str] = field(default_factory=list)
+    files: dict[str, str] = field(default_factory=dict)  # name → path on the target
 
 
 @dataclass
@@ -72,6 +81,7 @@ class Settings:
     volumes: dict[str, Volume] = field(default_factory=dict)
     tunnel_hostname: str | None = None
     macos: dict[str, bool] = field(default_factory=dict)  # only what is declared
+    secrets: SecretSettings = field(default_factory=SecretSettings)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -213,6 +223,47 @@ def _merge_cloudflared(path: Path, table: dict[str, Any], settings: Settings) ->
         settings.tunnel_hostname = name
 
 
+def _merge_secrets(path: Path, table: dict[str, Any], merged: SecretSettings) -> list[str]:
+    """Merge [secrets] and return warnings. Lists are combined, later files win per name."""
+    notes = []
+    for key, value in table.items():
+        if key == "vault":
+            if not isinstance(value, str) or not value:
+                raise click.ClickException(f"{path}: [secrets] vault must be a path")
+            merged.vault = path.parent / Path(value).expanduser()
+        elif key == "keychain":
+            if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+                raise click.ClickException(f"{path}: [secrets] keychain must be a list of names")
+            merged.keychain += [v for v in value if v not in merged.keychain]
+        elif key == "files":
+            for name, dest in _table(path, table, "files").items():
+                if not (isinstance(dest, str) and dest.startswith(("/", "~/"))
+                        and _is_relative_dir(dest.lstrip("~")[1:])):
+                    raise click.ClickException(
+                        f"{path}: [secrets.files] {name} must be a path on the target such as "
+                        f"'~/.ssh/example_key', got {dest!r}"
+                    )
+                merged.files[name] = dest
+        else:
+            notes.append(_unknown(path, "[secrets] key", key, ("vault", "keychain", "files")))
+    return notes
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise click.ClickException(f"{path}: invalid TOML: {exc}") from exc
+
+
+def load_secrets(path: Path) -> SecretSettings:
+    """Read only [secrets] of one settings.toml."""
+    merged = SecretSettings()
+    _merge_secrets(path, _table(path, _read_toml(path), "secrets"), merged)
+    return merged
+
+
 def load_settings(config_dirs: list[Path]) -> Settings:
     """Merge settings.toml from each dir in order; later dirs win per key."""
     settings = Settings()
@@ -221,12 +272,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         path = config_dir / "settings.toml"
         if not path.exists():
             continue
-        try:
-            with path.open("rb") as f:
-                data = tomllib.load(f)
-        except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-            raise click.ClickException(f"{path}: invalid TOML: {exc}") from exc
-
+        data = _read_toml(path)
         for key in data:
             if key not in _SECTIONS:
                 settings.warnings.append(_unknown(path, "section", key, _SECTIONS))
@@ -235,7 +281,14 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
         _merge_macos(path, _table(path, data, "macos"), settings)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
+        settings.warnings += _merge_secrets(
+            path, _table(path, data, "secrets"), settings.secrets
+        )
 
+    dests = list(settings.secrets.files.values())
+    for dest in dests:
+        if dests.count(dest) > 1:
+            raise click.ClickException(f"[secrets.files] uses {dest} more than once")
     _check_volume_names(volumes)
     for name, values in volumes.items():
         if "uuid" not in values:

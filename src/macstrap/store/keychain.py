@@ -53,6 +53,16 @@ class KeychainStore(BaseStore):
                 f"(key={key}, exit={result.returncode}): {detail}"
             )
 
+    def set_private(self, key: str, value: str) -> None:
+        """Pass the value on stdin. The key must not need quoting."""
+        self.delete(key)
+        data = value.encode().hex()
+        subprocess.run(
+            ["security", "-i"],
+            input=f'add-generic-password -a "{self.ACCOUNT}" -s "{key}" -X {data}\n',
+            capture_output=True, text=True,
+        )
+
     def delete(self, key: str) -> None:
         subprocess.run(
             [
