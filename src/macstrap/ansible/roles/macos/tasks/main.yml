@@ -1,0 +1,41 @@
+---
+# Preferences of the SSH user. Never needs sudo.
+- name: Read current macOS preferences
+  command:
+    argv: [defaults, read, "{{ item.domain }}", "{{ item.key }}"]
+  register: macos_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ macstrap_macos }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Work out which preferences differ
+  set_fact:
+    macos_todo: "{{ macos_todo | default([]) + ([item.item] if item.stdout | default('') | trim != item.item.want else []) }}"
+  loop: "{{ macos_before.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: macOS preferences notice
+  debug:
+    msg: >-
+      {{ 'All macOS preferences already correct' if macos_todo | length == 0
+         else ('Would set: ' if ansible_check_mode else 'Setting: ')
+              ~ (macos_todo | map(attribute='name') | join(', ')) }}
+
+- name: Set macOS preferences
+  command:
+    argv: [defaults, write, "{{ item.domain }}", "{{ item.key }}", -bool, "{{ 'true' if item.want == '1' else 'false' }}"]
+  loop: "{{ macos_todo }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# macOS starts it again at once. Fails when nobody is logged in; then there is
+# no menu bar to refresh.
+- name: Refresh the menu bar
+  command: killall ControlCenter
+  changed_when: false
+  failed_when: false
+  when: macos_todo | length > 0

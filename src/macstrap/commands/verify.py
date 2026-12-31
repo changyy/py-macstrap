@@ -14,6 +14,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap import macos as macos_prefs
 from macstrap import screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
@@ -336,6 +337,18 @@ def _print_automount(stdout: str) -> bool:
     return not enabled
 
 
+def _print_macos(stdout: str, wanted: dict[str, bool]) -> bool:
+    """Print macOS preferences. Returns True if any differ from the config."""
+    results = macos_prefs.parse_check_output(stdout, wanted)
+    console.print("[bold]  macOS preferences[/]")
+    for name, ok in results.items():
+        want = str(wanted[name]).lower()
+        icon, note = ("[green]✓[/]", "") if ok else ("[red]✗[/]", "  [red dim](differs)[/]")
+        console.print(f"  {icon}  {name} = {want}{note}")
+    console.print()
+    return not all(results.values())
+
+
 def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     """Print volume checks. Returns True if any volume is missing or wrong."""
     layout = parse_layout_output(stdout, volumes)
@@ -434,6 +447,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     script = _build_check_script(packages, server, automount)
     script += build_check_script(settings.volumes)
     script += build_layout_script(settings.volumes)
+    script += macos_prefs.build_check_script(settings.macos)
     script += screensharing.CHECK_SCRIPT
     hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
     script += tunnel.build_check_script(hostname)
@@ -460,6 +474,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     tool_results, pkg_results = _parse_output(result.stdout)
     wrong_power = bool(server) and _print_power(result.stdout, server)
     no_automount = automount and _print_automount(result.stdout)
+    wrong_macos = bool(settings.macos) and _print_macos(result.stdout, settings.macos)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
     bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
     state = screensharing.parse_state(result.stdout)
@@ -469,5 +484,6 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print("[bold]  Screen Sharing (VNC)[/]")
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
-    failed = has_missing or wrong_power or no_automount or bad_volume or bad_tunnel
+    failed = has_missing or wrong_power or no_automount or wrong_macos
+    failed = failed or bad_volume or bad_tunnel
     sys.exit(1 if failed else 0)

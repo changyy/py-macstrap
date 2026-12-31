@@ -39,6 +39,11 @@ cloudflared = false   # private remote access, see [cloudflared]
 # womp = 1
 # automount = true    # mount external disks without a desktop login (default: false)
 
+# macOS preferences for the SSH user. Anything left out is not changed.
+# [macos]
+# clock_24h = true
+# clock_seconds = true
+
 # External volumes that must be mounted before anything is installed.
 # [volumes.work]
 # uuid = "..."            # diskutil info /Volumes/<name> | grep 'Volume UUID'

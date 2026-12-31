@@ -15,6 +15,7 @@ except ModuleNotFoundError:
 
 import click
 
+from macstrap.macos import PREFERENCES
 from macstrap.volumes import Volume
 
 ROLE_DEFAULTS: dict[str, bool] = {
@@ -58,7 +59,7 @@ _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
-_SECTIONS = ("roles", "server", "volumes", "cloudflared")
+_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos")
 
 
 @dataclass
@@ -70,6 +71,7 @@ class Settings:
     automount: bool = False  # mount external disks without a desktop login
     volumes: dict[str, Volume] = field(default_factory=dict)
     tunnel_hostname: str | None = None
+    macos: dict[str, bool] = field(default_factory=dict)  # only what is declared
     warnings: list[str] = field(default_factory=list)
 
 
@@ -116,6 +118,18 @@ def _merge_server(path: Path, table: dict[str, Any], settings: Settings) -> None
             )
         else:
             settings.server[key] = int(value)
+
+
+def _merge_macos(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    for key, value in table.items():
+        if key not in PREFERENCES:
+            settings.warnings.append(_unknown(path, "[macos] key", key, PREFERENCES))
+        elif not isinstance(value, bool):
+            raise click.ClickException(
+                f"{path}: [macos] {key} must be true or false, got {value!r}"
+            )
+        else:
+            settings.macos[key] = value
 
 
 def _merge_volumes(path: Path, table: dict[str, Any], merged: dict[str, dict[str, Any]]) -> None:
@@ -219,6 +233,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_roles(path, _table(path, data, "roles"), settings)
         _merge_server(path, _table(path, data, "server"), settings)
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
+        _merge_macos(path, _table(path, data, "macos"), settings)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
 
     _check_volume_names(volumes)

@@ -108,6 +108,7 @@ class FakeMac:
             extra: dict | None = None, server: dict | None = None,
             volumes: dict | None = None, tunnel_hostname: str | None = None,
             tunnel_token: str | None = None, automount: bool = False,
+            macos: dict | None = None,
             **packages: list) -> subprocess.CompletedProcess:
         ws = self.root / "workspace"
         shutil.rmtree(ws, ignore_errors=True)
@@ -117,7 +118,7 @@ class FakeMac:
         _build_workspace(ws, "fakemac", "tester", packages, settings, "unused",
                          server=server, volumes=volumes,
                          tunnel_hostname=tunnel_hostname, tunnel_token=tunnel_token,
-                         automount=automount)
+                         automount=automount, macos=macos)
 
         variables = {
             "ansible_connection": "local",

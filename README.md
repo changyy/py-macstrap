@@ -301,6 +301,18 @@ Set `automount = true` in `[server]` when services need an external disk after a
 
 `macstrap run --check --tag server` previews the changes and `macstrap verify` compares the current values.
 
+#### macOS preferences
+
+Optional settings for the SSH user. Anything you leave out is not changed:
+
+```toml
+[macos]
+clock_24h = true      # 24-hour time throughout macOS
+clock_seconds = true  # show seconds in the menu bar clock
+```
+
+They run with every `macstrap run`, or alone with `--tag macos`. The menu bar is refreshed only when something changed; apps that are already open may need a restart to show 24-hour time.
+
 #### Private remote access (Cloudflare Tunnel)
 
 The `cloudflared` role lets you reach a Mac from outside your network without opening ports on the router:
@@ -468,7 +480,7 @@ Use `--tag` to apply a single role:
 % macstrap run --tag pip
 ```
 
-Available tags: `volumes` `server` `macports` `homebrew` `cloudflared` `nvm` `npm` `docker` `openjdk` `shell` `pip`
+Available tags: `volumes` `server` `macos` `macports` `homebrew` `cloudflared` `nvm` `npm` `docker` `openjdk` `shell` `pip`
 
 > **Note:** `--tag` selects which roles to consider, but `settings.toml` is the master switch. A role disabled in settings will be skipped even if selected by `--tag`.
 

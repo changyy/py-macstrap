@@ -124,6 +124,7 @@
   roles:
     - { role: volumes,        tags: [volumes],                when: macstrap_volume_count | default(0) | int > 0 }
     - { role: server,         tags: [server, power],          when: enable_server | default(false) }
+    - { role: macos,          tags: [macos],                  when: "macstrap_macos | default([]) | length > 0" }
     - { role: macports,       tags: [macports],              when: enable_macports | default(false) }
     - { role: homebrew,       tags: [homebrew],               when: enable_homebrew | default(true) }
     - { role: cloudflared,    tags: [cloudflared, tunnel],    when: enable_cloudflared | default(false) }

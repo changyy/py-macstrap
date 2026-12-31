@@ -18,6 +18,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from macstrap import macos as macos_prefs
 from macstrap import screensharing, tunnel
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
@@ -148,6 +149,7 @@ def _build_workspace(
     tunnel_hostname: str | None = None,
     tunnel_token: str | None = None,
     automount: bool = False,
+    macos: dict[str, bool] | None = None,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -186,6 +188,7 @@ def _build_workspace(
         settings_yml += f"enable_{role}: {'true' if enabled else 'false'}\n"
     settings_yml += f"macstrap_pmset: {json.dumps(server or {})}\n"
     settings_yml += f"macstrap_automount: {'true' if automount else 'false'}\n"
+    settings_yml += f"macstrap_macos: {json.dumps(macos_prefs.items(macos or {}))}\n"
     # !unsafe: the script is bash, Ansible must not template it
     volume_script = json.dumps(build_check_script(volumes or {}))
     settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
@@ -465,7 +468,7 @@ def cmd_run(
             tmp, effective_host, effective_user, packages, settings, password,
             server=loaded.server, volumes=loaded.volumes,
             tunnel_hostname=loaded.tunnel_hostname, tunnel_token=tunnel_token,
-            automount=loaded.automount,
+            automount=loaded.automount, macos=loaded.macos,
         )
 
         cmd: list[str] = [
