@@ -339,13 +339,13 @@ Volumes are identified by UUID, so a leftover folder in `/Volumes` or another di
 
 ##### Name and folders
 
-Optionally, macstrap also names a declared volume and creates folders on it, so that every Mac uses the same paths:
+Optional; most setups do not need this. If your own workflow relies on fixed paths, macstrap can name a declared volume and create and check its folders. There is no built-in layout: list your own, and keep it in a private config directory if you do not want to share it.
 
 ```toml
 [volumes.work]
 uuid = "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
 name = "Work"                         # mounted at /Volumes/Work; use instead of mount_point
-directories = ["projects", "models"]  # owned by the SSH user
+directories = ["folder-a", "folder-b/sub"]  # owned by the SSH user
 ```
 
 This runs with every `macstrap run`, or alone with `--tag volumes`. Use `--check` to preview it.

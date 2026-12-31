@@ -45,7 +45,7 @@ cloudflared = false   # private remote access, see [cloudflared]
 # case_sensitive = false
 # owners = true
 # name = "Work"                          # optional: rename the volume to this
-# directories = ["projects", "models"]   # optional: create these if missing
+# directories = ["folder-a"]            # optional: create these if missing
 
 # Private name for the cloudflared role. The tunnel token is asked for when needed;
 # never write it here.
