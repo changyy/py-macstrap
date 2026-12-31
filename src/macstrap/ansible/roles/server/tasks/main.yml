@@ -48,3 +48,19 @@
     current: "{{ pmset_after.stdout | default('') | regex_findall('^\\s*' ~ item.key ~ '\\s+(\\S+)', multiline=True) | unique | list }}"
   loop: "{{ pmset_todo | default([]) }}"
   when: current | length > 0 and current != [item.value | string]
+
+# By default macOS mounts external disks only after someone logs in to the desktop.
+- name: Check mounting of external disks without login
+  command: defaults read /Library/Preferences/SystemConfiguration/autodiskmount AutomountDisksWithoutUserLogin
+  register: automount_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: macstrap_automount
+
+- name: Mount external disks without login (takes effect after a restart)
+  command: >-
+    defaults write /Library/Preferences/SystemConfiguration/autodiskmount
+    AutomountDisksWithoutUserLogin -bool true
+  become: true
+  when: macstrap_automount and automount_before.stdout | default('') | trim != '1'

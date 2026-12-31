@@ -147,6 +147,7 @@ def _build_workspace(
     volumes: dict[str, Volume] | None = None,
     tunnel_hostname: str | None = None,
     tunnel_token: str | None = None,
+    automount: bool = False,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -184,6 +185,7 @@ def _build_workspace(
     for role, enabled in settings.items():
         settings_yml += f"enable_{role}: {'true' if enabled else 'false'}\n"
     settings_yml += f"macstrap_pmset: {json.dumps(server or {})}\n"
+    settings_yml += f"macstrap_automount: {'true' if automount else 'false'}\n"
     # !unsafe: the script is bash, Ansible must not template it
     volume_script = json.dumps(build_check_script(volumes or {}))
     settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
@@ -459,6 +461,7 @@ def cmd_run(
             tmp, effective_host, effective_user, packages, settings, password,
             server=loaded.server, volumes=loaded.volumes,
             tunnel_hostname=loaded.tunnel_hostname, tunnel_token=tunnel_token,
+            automount=loaded.automount,
         )
 
         cmd: list[str] = [

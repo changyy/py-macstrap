@@ -37,6 +37,7 @@ cloudflared = false   # private remote access, see [cloudflared]
 # disksleep = 0
 # autorestart = 1
 # womp = 1
+# automount = true    # mount external disks without a desktop login (default: false)
 
 # External volumes that must be mounted before anything is installed.
 # [volumes.work]

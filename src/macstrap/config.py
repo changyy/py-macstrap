@@ -64,6 +64,7 @@ class Settings:
 
     roles: dict[str, bool] = field(default_factory=lambda: dict(ROLE_DEFAULTS))
     server: dict[str, int] = field(default_factory=lambda: dict(SERVER_DEFAULTS))
+    automount: bool = False  # mount external disks without a desktop login
     volumes: dict[str, Volume] = field(default_factory=dict)
     tunnel_hostname: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -96,8 +97,15 @@ def _merge_roles(path: Path, table: dict[str, Any], settings: Settings) -> None:
 
 def _merge_server(path: Path, table: dict[str, Any], settings: Settings) -> None:
     for key, value in table.items():
-        if key not in _PMSET_KEYS:
-            settings.warnings.append(_unknown(path, "[server] key", key, _PMSET_KEYS))
+        if key == "automount":
+            if not isinstance(value, bool):
+                raise click.ClickException(
+                    f"{path}: [server] automount must be true or false, got {value!r}"
+                )
+            settings.automount = value
+        elif key not in _PMSET_KEYS:
+            known = (*_PMSET_KEYS, "automount")
+            settings.warnings.append(_unknown(path, "[server] key", key, known))
         elif not isinstance(value, int) or value < 0:
             raise click.ClickException(
                 f"{path}: [server] {key} must be a non-negative integer or true/false, "

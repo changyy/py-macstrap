@@ -50,7 +50,7 @@ _TOOL_CHECKS: list[tuple[str, str, str]] = [
 
 
 def _build_check_script(
-    packages: dict[str, list], server: dict[str, int] | None = None
+    packages: dict[str, list], server: dict[str, int] | None = None, automount: bool = False
 ) -> str:
     """Return a bash script that prints TOOL:/PKG: tagged lines for each check."""
     lines: list[str] = [
@@ -150,6 +150,12 @@ def _build_check_script(
         lines.append(
             f'echo "POWER:{key}:$(pmset -g custom </dev/null'
             f""" | awk '$1 == "{key}" {{print $2}}' | sort -u | paste -sd, -)\""""
+        )
+
+    if automount:
+        lines.append(
+            'echo "AUTOMOUNT:$(defaults read /Library/Preferences/SystemConfiguration/autodiskmount'
+            ' AutomountDisksWithoutUserLogin 2>/dev/null </dev/null)"'
         )
 
     return "\n".join(lines) + "\n"
@@ -315,6 +321,15 @@ def _print_power(stdout: str, server: dict[str, int]) -> bool:
     return wrong
 
 
+def _print_automount(stdout: str) -> bool:
+    """Print the external disk setting. Returns True if it is off."""
+    enabled = "AUTOMOUNT:1" in stdout.splitlines()
+    icon, note = ("[green]✓[/]", "") if enabled else ("[red]✗[/]", "  [red dim](is off)[/]")
+    console.print("[bold]  External disks[/]")
+    console.print(f"  {icon}  mounted without a desktop login{note}\n")
+    return not enabled
+
+
 def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     """Print volume checks. Returns True if any volume is missing or wrong."""
     results = parse_check_output(stdout, volumes)
@@ -402,7 +417,9 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     for role, count in skipped.items():
         console.print(f"[dim]  {role}: off in settings, {count} package(s) not checked[/]")
     server = settings.server if settings.roles["server"] else {}
-    script = _build_check_script(packages, server) + build_check_script(settings.volumes)
+    automount = settings.roles["server"] and settings.automount
+    script = _build_check_script(packages, server, automount)
+    script += build_check_script(settings.volumes)
     script += screensharing.CHECK_SCRIPT
     hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
     script += tunnel.build_check_script(hostname)
@@ -428,6 +445,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     # ── Parse and display ──────────────────────────────────────────────────
     tool_results, pkg_results = _parse_output(result.stdout)
     wrong_power = bool(server) and _print_power(result.stdout, server)
+    no_automount = automount and _print_automount(result.stdout)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
     bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
     state = screensharing.parse_state(result.stdout)
@@ -437,4 +455,5 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print("[bold]  Screen Sharing (VNC)[/]")
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
-    sys.exit(1 if has_missing or wrong_power or bad_volume or bad_tunnel else 0)
+    failed = has_missing or wrong_power or no_automount or bad_volume or bad_tunnel
+    sys.exit(1 if failed else 0)

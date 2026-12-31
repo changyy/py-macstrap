@@ -9,7 +9,7 @@ import click
 import pytest
 
 from macstrap.commands.setup_server_mode import _PMSET_SETTINGS
-from macstrap.commands.verify import _build_check_script, _print_power
+from macstrap.commands.verify import _build_check_script, _print_automount, _print_power
 from macstrap.config import SERVER_DEFAULTS, load_settings
 
 CUSTOM = """\
@@ -88,4 +88,33 @@ def test_server_settings_merge_over_defaults(tmp_path: Path) -> None:
 def test_server_values_must_be_integers(tmp_path: Path) -> None:
     (tmp_path / "settings.toml").write_text('[server]\nsleep = "never"\n')
     with pytest.raises(click.ClickException, match="non-negative integer"):
+        load_settings([tmp_path])
+
+
+def test_automount_is_set_once_and_only_when_asked(fake_mac) -> None:
+    fake_mac.set_pmset(CUSTOM)
+    state = fake_mac.root / "automount"
+    fake_mac._script(
+        fake_mac.fakebin / "defaults",
+        f'if [ "$1" = read ]; then cat "{state}"; '
+        f'else echo "defaults $1 $3 $5" >> "{fake_mac.log}"; echo 1 > "{state}"; fi',
+    )
+    write = "defaults write AutomountDisksWithoutUserLogin true"
+    for kwargs, calls in (({}, []), ({"automount": True, "check": True}, []),
+                          ({"automount": True}, [write]), ({"automount": True}, [write])):
+        r = fake_mac.run(roles={"server": True}, server={"womp": 1}, **kwargs)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert fake_mac.calls() == calls
+
+
+def test_automount_setting_and_report(tmp_path: Path) -> None:
+    (tmp_path / "settings.toml").write_text("[server]\nautomount = true\n")
+    s = load_settings([tmp_path])
+    assert s.automount is True and s.server == SERVER_DEFAULTS and not s.warnings
+    assert "AUTOMOUNT:" in _build_check_script({}, {}, True)
+    assert "AUTOMOUNT:" not in _build_check_script({}, {})
+    assert _print_automount("AUTOMOUNT:1\n") is False
+    assert _print_automount("AUTOMOUNT:\n") is True
+    (tmp_path / "settings.toml").write_text("[server]\nautomount = 1\n")
+    with pytest.raises(click.ClickException, match="true or false"):
         load_settings([tmp_path])

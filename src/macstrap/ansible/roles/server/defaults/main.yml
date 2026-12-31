@@ -1,3 +1,4 @@
 ---
 # Overridden at runtime from [server] in settings.toml (macstrap/config.py)
 macstrap_pmset: {}
+macstrap_automount: false

@@ -297,6 +297,8 @@ autorestart = 1
 womp = 1
 ```
 
+Set `automount = true` in `[server]` when services need an external disk after a restart. By default macOS mounts external disks only after someone logs in to the desktop. The setting takes effect after the next restart; `false` leaves the Mac's current setting alone.
+
 `macstrap run --check --tag server` previews the changes and `macstrap verify` compares the current values.
 
 #### Private remote access (Cloudflare Tunnel)
