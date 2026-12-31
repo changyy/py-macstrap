@@ -3,12 +3,14 @@
 Used by `macstrap run` (aborts before anything is installed) and `macstrap verify`.
 Checking that /Volumes/<name> exists is not enough: with the disk detached it may
 be a plain folder, and writes would silently land on the internal disk.
+
+The volumes role then gives a volume its name and folders, if they are declared.
 """
 
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -17,6 +19,8 @@ class Volume:
     case_sensitive: bool | None = None  # None = do not check
     owners: bool | None = None
     mount_point: str | None = None
+    name: str | None = None
+    directories: list[str] = field(default_factory=list)
 
 
 # Read-only. Prints one line per volume: VOL:<name>:ok|fail:<detail>
@@ -31,7 +35,7 @@ check_volume() {
     v=$(printf '%s' "$info" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf '%s' "$v"
   }
   info=$(diskutil info -plist "$uuid" 2>/dev/null </dev/null) \
-    || { fail "not connected (no volume with UUID $uuid)"; return; }
+    || { fail "not connected (no volume with UUID $uuid; is the disk plugged in?)"; return; }
   [ "$(get VolumeUUID)" = "$uuid" ] || { fail "UUID $uuid does not identify a volume"; return; }
   mount=$(get MountPoint)
   [ -n "$mount" ] || { fail "connected but not mounted"; return; }
@@ -78,4 +82,81 @@ def parse_check_output(stdout: str, volumes: dict[str, Volume]) -> dict[str, tup
         parts = line.strip().split(":", 3)
         if len(parts) == 4 and parts[0] == "VOL" and parts[1] in results:
             results[parts[1]] = (parts[2] == "ok", parts[3])
+    return results
+
+
+# Read-only. Prints LAYOUT:<key>:<status>:<text> lines, where status is
+#   ok       text says what is already right
+#   rename   text is the current mount point
+#   mkdir    text is the folder to create, after any rename
+#   blocked  text says why nothing may be changed
+_LAYOUT_FUNCTION = r"""
+check_layout() {
+  local key="$1" uuid="$2" want="$3" info mount current root dir path
+  shift 3
+  say() { echo "LAYOUT:$key:$1:$2"; }
+  get() { printf '%s' "$info" | plutil -extract "$1" raw -o - - 2>/dev/null; }
+  info=$(diskutil info -plist "$uuid" 2>/dev/null </dev/null) && mount=$(get MountPoint)
+  [ -n "$mount" ] || { say blocked "not connected or not mounted"; return; }
+  say ok "found at $mount"
+  root="$mount"
+  if [ -n "$want" ]; then
+    current=$(get VolumeName)
+    root="$(dirname "$mount")/$want"
+    case "$mount" in
+      /|/System/*) say blocked "$mount is a system volume and is never renamed"; return ;;
+    esac
+    if [ "$mount" = "$root" ] && [ "$current" = "$want" ]; then
+      say ok "already named $want"
+    elif [ -e "$root" ] && ! [ "$root" -ef "$mount" ]; then
+      say blocked "cannot use the name $want: $root is something else"; return
+    elif [ "$current" = "$want" ]; then
+      say blocked "named $want but mounted at $mount; eject and reconnect the disk"; return
+    else
+      say rename "$mount"
+    fi
+  fi
+  for dir in "$@"; do
+    path="$mount/$dir"
+    if [ -d "$path" ]; then say ok "$dir already exists"
+    elif [ -e "$path" ] || [ -L "$path" ]; then say blocked "$path is not a folder"
+    elif ! [ -w "$mount" ]; then
+      say blocked "$(id -un) cannot write to $mount; run: sudo chown $(id -un):staff '$mount'"
+      return
+    else say mkdir "$root/$dir"
+    fi
+  done
+}
+"""
+
+
+def build_layout_script(volumes: dict[str, Volume]) -> str:
+    """Return a bash script that compares names and folders, or "" without volumes."""
+    if not volumes:
+        return ""
+    lines = [_LAYOUT_FUNCTION]
+    for key, v in volumes.items():
+        args = (key, v.uuid, v.name or "", *v.directories)
+        lines.append("check_layout " + " ".join(shlex.quote(a) for a in args))
+    return "\n".join(lines) + "\n"
+
+
+def parse_layout_output(
+    stdout: str, volumes: dict[str, Volume]
+) -> dict[str, list[tuple[bool, str]]]:
+    """Map each volume to (ok, detail) for its declared name and folders."""
+    results: dict[str, list[tuple[bool, str]]] = {key: [] for key in volumes}
+    for line in stdout.splitlines():
+        parts = line.split(":", 3)
+        if len(parts) != 4 or parts[0] != "LAYOUT" or parts[1] not in results:
+            continue
+        _, key, status, text = parts
+        if status == "rename":
+            text = f"mounted at {text}, should be named {volumes[key].name}"
+        elif status == "mkdir":
+            text = f"{text} does not exist"
+        results[key].append((status == "ok", text))
+    for key, found in results.items():
+        if not found:
+            found.append((False, "no result from the check"))
     return results

@@ -18,7 +18,13 @@ from macstrap import screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
-from macstrap.volumes import Volume, build_check_script, parse_check_output
+from macstrap.volumes import (
+    Volume,
+    build_check_script,
+    build_layout_script,
+    parse_check_output,
+    parse_layout_output,
+)
 
 console = Console()
 
@@ -332,13 +338,20 @@ def _print_automount(stdout: str) -> bool:
 
 def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     """Print volume checks. Returns True if any volume is missing or wrong."""
-    results = parse_check_output(stdout, volumes)
+    layout = parse_layout_output(stdout, volumes)
+    failed = False
     console.print("[bold]  Volumes[/]")
-    for name, (ok, detail) in results.items():
-        icon = "[green]✓[/]" if ok else "[red]✗[/]"
-        console.print(f"  {icon}  {name}  [dim]({escape(detail)})[/]")
+    for name, result in parse_check_output(stdout, volumes).items():
+        lines = [result]
+        # Names and folders mean nothing when the disk is missing or the wrong one.
+        if result[0] and (volumes[name].name or volumes[name].directories):
+            lines += [r for r in layout[name] if not r[1].startswith("found at ")]
+        for ok, detail in lines:
+            icon = "[green]✓[/]" if ok else "[red]✗[/]"
+            console.print(f"  {icon}  {name}  [dim]({escape(detail)})[/]")
+            failed = failed or not ok
     console.print()
-    return not all(ok for ok, _ in results.values())
+    return failed
 
 
 def _print_tunnel(stdout: str) -> bool:
@@ -420,6 +433,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     automount = settings.roles["server"] and settings.automount
     script = _build_check_script(packages, server, automount)
     script += build_check_script(settings.volumes)
+    script += build_layout_script(settings.volumes)
     script += screensharing.CHECK_SCRIPT
     hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
     script += tunnel.build_check_script(hostname)

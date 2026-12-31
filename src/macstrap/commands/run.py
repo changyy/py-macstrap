@@ -22,7 +22,7 @@ from macstrap import screensharing, tunnel
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
 from macstrap.store import get_store
-from macstrap.volumes import Volume, build_check_script
+from macstrap.volumes import Volume, build_check_script, build_layout_script
 
 console = Console()
 
@@ -189,6 +189,10 @@ def _build_workspace(
     # !unsafe: the script is bash, Ansible must not template it
     volume_script = json.dumps(build_check_script(volumes or {}))
     settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
+    layout_script = json.dumps(build_layout_script(volumes or {}))
+    settings_yml += f"macstrap_layout_script: !unsafe {layout_script}\n"
+    names = {key: v.name for key, v in (volumes or {}).items() if v.name}
+    settings_yml += f"macstrap_volume_names: {json.dumps(names)}\n"
     settings_yml += f"macstrap_vnc_script: !unsafe {json.dumps(screensharing.CHECK_SCRIPT)}\n"
     settings_yml += f"macstrap_vnc_messages: {json.dumps(screensharing.MESSAGES)}\n"
     settings_yml += f"macstrap_volume_count: {len(volumes or {})}\n"

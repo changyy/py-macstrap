@@ -44,6 +44,8 @@ cloudflared = false   # private remote access, see [cloudflared]
 # uuid = "..."            # diskutil info /Volumes/<name> | grep 'Volume UUID'
 # case_sensitive = false
 # owners = true
+# name = "Work"                          # optional: rename the volume to this
+# directories = ["projects", "models"]   # optional: create these if missing
 
 # Private name for the cloudflared role. The tunnel token is asked for when needed;
 # never write it here.

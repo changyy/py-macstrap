@@ -335,7 +335,29 @@ owners = true                   # optional: file ownership is enforced
 mount_point = "/Volumes/Work"   # optional
 ```
 
-Volumes are identified by UUID, so a leftover folder in `/Volumes` or another disk with the same name does not pass. The guard only checks: it never formats, mounts or changes a disk. If ownership is off, turn it on with `sudo diskutil enableOwnership /Volumes/<name>`. Reformatting a volume changes its UUID.
+Volumes are identified by UUID, so a leftover folder in `/Volumes` or another disk with the same name does not pass. The guard only checks and never changes a disk. If ownership is off, turn it on with `sudo diskutil enableOwnership /Volumes/<name>`. Reformatting a volume changes its UUID.
+
+##### Name and folders
+
+Optionally, macstrap also names a declared volume and creates folders on it, so that every Mac uses the same paths:
+
+```toml
+[volumes.work]
+uuid = "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
+name = "Work"                         # mounted at /Volumes/Work; use instead of mount_point
+directories = ["projects", "models"]  # owned by the SSH user
+```
+
+This runs with every `macstrap run`, or alone with `--tag volumes`. Use `--check` to preview it.
+
+| Situation | Result |
+|---|---|
+| Name and folders are already right | Reported, nothing is changed |
+| Name differs or a folder is missing | Volume renamed, folder created |
+| Disk is not connected | Run stops, nothing is created on the internal disk |
+| Name is used by something else in `/Volumes` | Run stops, nothing is renamed |
+
+Existing folders and their permissions are left alone, and folders you remove from the list are not deleted. macstrap never formats, partitions or erases a disk. Renaming changes the path, so first stop programs that use the old one.
 
 #### Layering config directories
 
@@ -446,7 +468,7 @@ Use `--tag` to apply a single role:
 % macstrap run --tag pip
 ```
 
-Available tags: `server` `macports` `homebrew` `cloudflared` `nvm` `npm` `docker` `openjdk` `shell` `pip`
+Available tags: `volumes` `server` `macports` `homebrew` `cloudflared` `nvm` `npm` `docker` `openjdk` `shell` `pip`
 
 > **Note:** `--tag` selects which roles to consider, but `settings.toml` is the master switch. A role disabled in settings will be skipped even if selected by `--tag`.
 

@@ -50,7 +50,10 @@ _VOLUME_KEYS: dict[str, type] = {
     "case_sensitive": bool,
     "owners":         bool,
     "mount_point":    str,
+    "name":           str,
+    "directories":    list,
 }
+_VOLUME_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._-]*[A-Za-z0-9_-])?")
 _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -140,7 +143,41 @@ def _merge_volumes(path: Path, table: dict[str, Any], merged: dict[str, dict[str
         mount = values.get("mount_point")
         if mount is not None and not (mount.startswith("/") and mount.isprintable()):
             raise click.ClickException(f"{where} mount_point must be an absolute path")
+        if "name" in values and not _VOLUME_NAME.fullmatch(values["name"]):
+            raise click.ClickException(
+                f"{where} name may only use letters, digits, spaces, '.', '-' and '_'"
+            )
+        for directory in values.get("directories", []):
+            if not _is_relative_dir(directory):
+                raise click.ClickException(
+                    f"{where} directories must be paths inside the volume such as "
+                    f"'projects', got {directory!r}"
+                )
         merged.setdefault(name, {}).update(values)
+
+
+def _is_relative_dir(value: Any) -> bool:
+    return (
+        isinstance(value, str) and value.isprintable() and ":" not in value
+        and all(part not in ("", ".", "..") for part in value.split("/"))
+    )
+
+
+def _check_volume_names(volumes: dict[str, dict[str, Any]]) -> None:
+    seen: dict[str, str] = {}
+    for key, values in volumes.items():
+        name = values.get("name")
+        if name is None:
+            continue
+        if "mount_point" in values:
+            raise click.ClickException(
+                f"[volumes.{key}] sets both name and mount_point. Keep only name; "
+                "the volume is then mounted at /Volumes/<name>"
+            )
+        # /Volumes is not case-sensitive
+        other = seen.setdefault(name.casefold(), key)
+        if other != key:
+            raise click.ClickException(f"[volumes.{key}] and [volumes.{other}] have the same name")
 
 
 def _merge_cloudflared(path: Path, table: dict[str, Any], settings: Settings) -> None:
@@ -184,6 +221,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
 
+    _check_volume_names(volumes)
     for name, values in volumes.items():
         if "uuid" not in values:
             raise click.ClickException(

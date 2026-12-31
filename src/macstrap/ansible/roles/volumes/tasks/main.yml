@@ -1,0 +1,62 @@
+---
+# Names and folders of the declared volumes. The guard in the first play has
+# already confirmed that they are the right disks. Never formats or erases.
+- name: Compare volume names and folders
+  command:
+    argv: [/bin/bash, -c, "{{ macstrap_layout_script }}"]
+  register: layout_before
+  changed_when: false
+  check_mode: false
+
+- name: Sort out what is missing
+  set_fact:
+    layout_rename: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:rename:') | list }}"
+    layout_mkdir: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:mkdir:') | list }}"
+    layout_blocked: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:blocked:') | list }}"
+    layout_ok: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:ok:') | list }}"
+
+- name: Volumes already right
+  debug:
+    msg: "{{ layout_ok | map('regex_replace', '^LAYOUT:([^:]*):ok:', '\\1: ') | list }}"
+
+- name: Stop if a volume cannot be set up
+  fail:
+    msg: >-
+      Volumes were not changed.
+      {{ layout_blocked | map('regex_replace', '^LAYOUT:([^:]*):blocked:', '\1: ') | join('; ') }}
+  when: layout_blocked | length > 0
+
+- name: Volume changes
+  debug:
+    msg: >-
+      {{ 'Would' if ansible_check_mode else 'Will' }}
+      {{ 'rename ' ~ path ~ ' to ' ~ macstrap_volume_names[item.split(':')[1]]
+         if item.split(':')[2] == 'rename' else 'create ' ~ path }}
+  loop: "{{ layout_rename + layout_mkdir }}"
+  vars:
+    path: "{{ item | regex_replace('^LAYOUT:[^:]*:[^:]*:', '') }}"
+
+- name: Rename volumes
+  command:
+    argv:
+      - diskutil
+      - rename
+      - "{{ item | regex_replace('^LAYOUT:[^:]*:rename:', '') }}"
+      - "{{ macstrap_volume_names[item.split(':')[1]] }}"
+  become: true
+  loop: "{{ layout_rename }}"
+
+# Not as root: if the disk is pulled now, this fails instead of creating the
+# path on the internal disk.
+- name: Create folders on volumes
+  command:
+    argv: [mkdir, -p, "{{ item | regex_replace('^LAYOUT:[^:]*:mkdir:', '') }}"]
+  loop: "{{ layout_mkdir }}"
+
+- name: Compare again after the changes
+  command:
+    argv: [/bin/bash, -c, "{{ macstrap_layout_script }}"]
+  register: layout_after
+  changed_when: false
+  failed_when: layout_after.stdout_lines | reject('match', '^LAYOUT:[^:]*:ok:') | list | length > 0
+  when: not ansible_check_mode and (layout_rename + layout_mkdir) | length > 0
