@@ -28,6 +28,7 @@ ROLE_DEFAULTS: dict[str, bool] = {
     "shell":     True,
     "pip":       True,
     "server":    False,
+    "cloudflared": False,
 }
 
 # pmset values applied by the server role and `local setup-server-mode`.
@@ -52,7 +53,9 @@ _VOLUME_KEYS: dict[str, type] = {
 }
 _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
-_SECTIONS = ("roles", "server", "volumes")
+_HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+
+_SECTIONS = ("roles", "server", "volumes", "cloudflared")
 
 
 @dataclass
@@ -62,6 +65,7 @@ class Settings:
     roles: dict[str, bool] = field(default_factory=lambda: dict(ROLE_DEFAULTS))
     server: dict[str, int] = field(default_factory=lambda: dict(SERVER_DEFAULTS))
     volumes: dict[str, Volume] = field(default_factory=dict)
+    tunnel_hostname: str | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -131,6 +135,25 @@ def _merge_volumes(path: Path, table: dict[str, Any], merged: dict[str, dict[str
         merged.setdefault(name, {}).update(values)
 
 
+def _merge_cloudflared(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    for key, value in table.items():
+        if key != "hostname":
+            settings.warnings.append(_unknown(path, "[cloudflared] key", key, ("hostname",)))
+            continue
+        name = value.lower() if isinstance(value, str) else ""
+        if len(name) > 253 or not _HOSTNAME.fullmatch(name):
+            raise click.ClickException(
+                f"{path}: [cloudflared] hostname must be a full name such as "
+                f"mini-01.home.example.com, got {value!r}"
+            )
+        if name.endswith(".local"):
+            raise click.ClickException(
+                f"{path}: [cloudflared] hostname cannot end in .local, which macOS looks up "
+                "on the local network"
+            )
+        settings.tunnel_hostname = name
+
+
 def load_settings(config_dirs: list[Path]) -> Settings:
     """Merge settings.toml from each dir in order; later dirs win per key."""
     settings = Settings()
@@ -151,6 +174,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_roles(path, _table(path, data, "roles"), settings)
         _merge_server(path, _table(path, data, "server"), settings)
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
+        _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
 
     for name, values in volumes.items():
         if "uuid" not in values:
@@ -159,4 +183,9 @@ def load_settings(config_dirs: list[Path]) -> Settings:
                 "diskutil info /Volumes/<name> | grep 'Volume UUID'"
             )
         settings.volumes[name] = Volume(**values)
+    if settings.roles["cloudflared"] and not settings.tunnel_hostname:
+        raise click.ClickException(
+            "The cloudflared role needs a name. Set it in this machine's config dir:\n\n"
+            '  [cloudflared]\n  hostname = "mini-01.home.example.com"'
+        )
     return settings

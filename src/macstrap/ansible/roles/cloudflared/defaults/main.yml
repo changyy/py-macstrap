@@ -1,0 +1,9 @@
+---
+homebrew_prefix: /opt/homebrew
+cloudflared_daemon_dir: /Library/LaunchDaemons
+cloudflared_support_dir: /Library/Application Support/com.cloudflare.cloudflared
+
+# Overridden at runtime from [cloudflared] in settings.toml (macstrap/config.py)
+macstrap_tunnel_hostname: ""
+macstrap_tunnel_has_token: false
+macstrap_tunnel_retries: 20

@@ -28,6 +28,7 @@ scripts = true
 shell = true
 pip = true
 server = false        # always-on power settings, see [server]
+cloudflared = false   # private remote access, see [cloudflared]
 
 # Used by the server role (pmset values). These are the defaults.
 # [server]
@@ -42,6 +43,11 @@ server = false        # always-on power settings, see [server]
 # uuid = "..."            # diskutil info /Volumes/<name> | grep 'Volume UUID'
 # case_sensitive = false
 # owners = true
+
+# Private name for the cloudflared role. The tunnel token is asked for when needed;
+# never write it here.
+# [cloudflared]
+# hostname = "mini-01.home.example.com"
 """,
     "packages-macports.txt": """\
 # MacPorts packages

@@ -1,0 +1,10 @@
+# Managed by macstrap. Private DNS used only by cloudflared on this Mac.
+listen-address=127.0.0.1
+bind-interfaces
+no-resolv
+no-hosts
+local=/{{ macstrap_tunnel_hostname }}/
+# Answers with the current address, so nothing changes when DHCP assigns another.
+{% for interface in tunnel_ports.stdout_lines %}
+interface-name={{ macstrap_tunnel_hostname }},{{ interface }}/4
+{% endfor %}

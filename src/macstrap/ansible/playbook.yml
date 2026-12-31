@@ -125,6 +125,7 @@
     - { role: server,         tags: [server, power],          when: enable_server | default(false) }
     - { role: macports,       tags: [macports],              when: enable_macports | default(false) }
     - { role: homebrew,       tags: [homebrew],               when: enable_homebrew | default(true) }
+    - { role: cloudflared,    tags: [cloudflared, tunnel],    when: enable_cloudflared | default(false) }
     - { role: nvm,            tags: [nvm, npm],               when: enable_nvm | default(false) }
     - { role: docker_desktop, tags: [docker_desktop, docker], when: enable_docker | default(false) }
     - { role: openjdk,        tags: [openjdk, java],          when: enable_openjdk | default(false) }

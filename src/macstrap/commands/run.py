@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from macstrap import screensharing
+from macstrap import screensharing, tunnel
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -144,6 +145,8 @@ def _build_workspace(
     password: str,
     server: dict[str, int] | None = None,
     volumes: dict[str, Volume] | None = None,
+    tunnel_hostname: str | None = None,
+    tunnel_token: str | None = None,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -187,7 +190,16 @@ def _build_workspace(
     settings_yml += f"macstrap_vnc_script: !unsafe {json.dumps(screensharing.CHECK_SCRIPT)}\n"
     settings_yml += f"macstrap_vnc_messages: {json.dumps(screensharing.MESSAGES)}\n"
     settings_yml += f"macstrap_volume_count: {len(volumes or {})}\n"
+    settings_yml += f"macstrap_tunnel_hostname: {json.dumps(tunnel_hostname or '')}\n"
+    tunnel_script = json.dumps(tunnel.build_check_script(tunnel_hostname))
+    settings_yml += f"macstrap_tunnel_script: !unsafe {tunnel_script}\n"
+    settings_yml += f"macstrap_tunnel_has_token: {'true' if tunnel_token else 'false'}\n"
     (gv_dir / "settings.yml").write_text(settings_yml)
+
+    if tunnel_token:
+        token_file = tmp / ".cloudflared_token"
+        token_file.touch(mode=0o600)
+        token_file.write_text(tunnel_token)
 
     # 5. Become password file (chmod 600)
     pass_file = tmp / ".become_pass"
@@ -238,6 +250,39 @@ def _ensure_collection() -> None:
                 "Could not install the community.general collection from Ansible Galaxy or GitHub.\n"
                 "The remote Mac was not changed. Check the network connection and run this again."
             )
+
+
+# ── Cloudflare Tunnel token ────────────────────────────────────────────────
+
+def _get_tunnel_token(host: str, user: str) -> str | None:
+    """Return the token to install, or None to keep the one on the target.
+
+    Never saved on this machine. Setting the environment variable also replaces
+    an existing token, for example after rotating it.
+    """
+    given = os.environ.get(tunnel.TOKEN_ENV)
+    if given:
+        token = tunnel.parse_token(given)
+        if not token:
+            raise click.ClickException(f"{tunnel.TOKEN_ENV} is not a Cloudflare Tunnel token")
+        return token
+
+    probe = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+         "-o", "StrictHostKeyChecking=accept-new", f"{user}@{host}",
+         f"test -f {shlex.quote(tunnel.SUPPORT_DIR + '/token')}"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    if probe.returncode != 1:  # already there, or no connection: Ansible reports that
+        return None
+    console.print(
+        "  The Cloudflare Tunnel needs its token once. In the Cloudflare dashboard, open the\n"
+        "  tunnel and copy the install command; you can paste the whole line.\n"
+    )
+    token = tunnel.parse_token(click.prompt("  tunnel token", hide_input=True))
+    if not token:
+        raise click.ClickException("That is not a Cloudflare Tunnel token. Nothing was changed.")
+    return token
 
 
 # ── Pretty summary panel ───────────────────────────────────────────────────
@@ -399,6 +444,10 @@ def cmd_run(
     # ── Print summary ──────────────────────────────────────────────────────
     _print_summary(effective_host, effective_user, pkg_dirs, packages, settings, tag, check)
 
+    tunnel_token = None
+    if settings["cloudflared"] and not check and (not tag or {"cloudflared", "tunnel"} & set(tag)):
+        tunnel_token = _get_tunnel_token(effective_host, effective_user)
+
     # ── Ensure community.general collection ───────────────────────────────
     _ensure_collection()
 
@@ -409,6 +458,7 @@ def cmd_run(
         pass_file = _build_workspace(
             tmp, effective_host, effective_user, packages, settings, password,
             server=loaded.server, volumes=loaded.volumes,
+            tunnel_hostname=loaded.tunnel_hostname, tunnel_token=tunnel_token,
         )
 
         cmd: list[str] = [

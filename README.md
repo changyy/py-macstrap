@@ -277,6 +277,7 @@ pip = true
 | `shell` | **on** | Deploys unified `~/.zshrc` with PATH entries for enabled tools |
 | `pip` | **on** | Installs global pip packages from `packages-pip-global.txt` |
 | `server` | off | Applies always-on power settings (`pmset`) from `[server]` |
+| `cloudflared` | off | Sets up private remote access through a Cloudflare Tunnel, see `[cloudflared]` |
 
 Only enabled roles run during `macstrap run`. If `settings.toml` is missing, defaults apply. Unknown keys are reported and ignored; values of the wrong type stop the run.
 
@@ -297,6 +298,28 @@ womp = 1
 ```
 
 `macstrap run --check --tag server` previews the changes and `macstrap verify` compares the current values.
+
+#### Private remote access (Cloudflare Tunnel)
+
+The `cloudflared` role lets you reach a Mac from outside your network without opening ports on the router:
+
+```toml
+[roles]
+cloudflared = true
+
+[cloudflared]
+hostname = "mini-01.home.example.com"
+```
+
+It installs `cloudflared` and `dnsmasq` with Homebrew and runs both as system services, so they start without anyone logging in. `cloudflared` ignores `/etc/hosts`; the private DNS listens on `127.0.0.1` only and answers with the current Ethernet or Wi-Fi address, so the Mac does not need a fixed IP.
+
+**Set up in the Cloudflare dashboard by hand:** the tunnel, a private hostname route for the same name, and the rules for who may connect. By default every device enrolled in your organization can reach the routes behind a tunnel, so add those rules before you enroll devices.
+
+**Token:** the first run asks for the tunnel token without showing it; you can paste the whole install command. It is stored only on the target, readable by root, and never in your config files. Set `MACSTRAP_CLOUDFLARED_TOKEN` for unattended runs or to replace the token after rotating it.
+
+**Hostname:** use a subdomain of a domain you own; no public DNS record is needed. Avoid `.internal`, which Cloudflare's device client sends to the local DNS by default, and `.local`, which is not accepted.
+
+The run stops without changes if `dnsmasq` already has other configuration or `cloudflared` was set up without a token file. Run it from the local network: changing the service interrupts the tunnel. `macstrap verify` checks the connection, the private DNS and the token's file permissions.
 
 #### Volume guard
 
@@ -421,7 +444,7 @@ Use `--tag` to apply a single role:
 % macstrap run --tag pip
 ```
 
-Available tags: `server` `macports` `homebrew` `nvm` `npm` `docker` `openjdk` `shell` `pip`
+Available tags: `server` `macports` `homebrew` `cloudflared` `nvm` `npm` `docker` `openjdk` `shell` `pip`
 
 > **Note:** `--tag` selects which roles to consider, but `settings.toml` is the master switch. A role disabled in settings will be skipped even if selected by `--tag`.
 
@@ -489,6 +512,7 @@ macstrap first bootstraps the target Mac over raw SSH (installing Xcode CLT if m
 | Bootstrap | *(raw SSH)* | Installs Xcode Command Line Tools via `softwareupdate` if missing |
 | Main | `macports` | Installs MacPorts and packages from `packages-macports.txt` |
 | Main | `homebrew` | Installs Homebrew formulae and casks |
+| Main | `cloudflared` | Sets up a Cloudflare Tunnel and private DNS |
 | Main | `nvm` | Installs nvm, Node.js, and global npm packages |
 | Main | `docker` | Checks Docker Desktop status |
 | Main | `openjdk` | Configures Java symlink/PATH for Homebrew OpenJDK |

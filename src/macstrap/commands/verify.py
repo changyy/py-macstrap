@@ -14,7 +14,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from macstrap import screensharing
+from macstrap import screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -326,6 +326,16 @@ def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     return not all(ok for ok, _ in results.values())
 
 
+def _print_tunnel(stdout: str) -> bool:
+    """Print Cloudflare Tunnel checks. Returns True if any failed."""
+    results = tunnel.parse_check_output(stdout)
+    console.print("[bold]  Cloudflare Tunnel[/]")
+    for ok, detail in results:
+        console.print(f"  {'[green]✓[/]' if ok else '[red]✗[/]'}  {escape(detail)}")
+    console.print()
+    return not all(ok for ok, _ in results)
+
+
 # ── Click command ───────────────────────────────────────────────────────────
 
 @click.command("verify")
@@ -394,6 +404,8 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     server = settings.server if settings.roles["server"] else {}
     script = _build_check_script(packages, server) + build_check_script(settings.volumes)
     script += screensharing.CHECK_SCRIPT
+    hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
+    script += tunnel.build_check_script(hostname)
 
     console.print("[dim]  Connecting…[/]\n")
     result = subprocess.run(
@@ -417,6 +429,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     tool_results, pkg_results = _parse_output(result.stdout)
     wrong_power = bool(server) and _print_power(result.stdout, server)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
+    bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
     state = screensharing.parse_state(result.stdout)
     icon = {"ok": "[green]✓[/]", "managed": "[green]✓[/]", "off": "[dim]–[/]"}.get(
         state, "[yellow]⚠[/]"
@@ -424,4 +437,4 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print("[bold]  Screen Sharing (VNC)[/]")
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
-    sys.exit(1 if has_missing or wrong_power or bad_volume else 0)
+    sys.exit(1 if has_missing or wrong_power or bad_volume or bad_tunnel else 0)

@@ -1,0 +1,171 @@
+---
+# Same label, plist path and token file as `cloudflared service install`, so
+# `sudo cloudflared service uninstall` still works. Written here instead because
+# that command takes the token as an argument, which `ps` shows to every user.
+
+# ── Checks first: nothing is changed when one of these stops the run ───────
+- name: Check Homebrew, tunnel service and token
+  stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ homebrew_prefix }}/bin/brew"
+    - "{{ cloudflared_daemon_dir }}/com.cloudflare.cloudflared.plist"
+    - "{{ cloudflared_support_dir }}/token"
+  register: tunnel_files
+
+- name: Find other dnsmasq configuration
+  find:
+    paths: "{{ homebrew_prefix }}/etc/dnsmasq.d"
+    patterns: "*.conf"
+    excludes: "{{ macstrap_tunnel_hostname.split('.')[0] }}.conf"
+  register: tunnel_other_dns
+
+- name: Remember what was found
+  set_fact:
+    tunnel_has_brew: "{{ tunnel_files.results[0].stat.exists }}"
+    tunnel_has_service: "{{ tunnel_files.results[1].stat.exists }}"
+    tunnel_has_token_file: "{{ tunnel_files.results[2].stat.exists }}"
+
+- name: Stop if Homebrew is missing
+  fail:
+    msg: "The cloudflared role needs Homebrew. Set homebrew = true in [roles]."
+  when: not tunnel_has_brew and not ansible_check_mode
+
+- name: Stop if dnsmasq is already used for something else
+  fail:
+    msg: >-
+      dnsmasq already has other configuration, which this role would break:
+      {{ tunnel_other_dns.files | map(attribute='path') | join(', ') }}
+  when: tunnel_other_dns.files | length > 0
+
+- name: Stop if cloudflared was set up in another way
+  fail:
+    msg: >-
+      A cloudflared service without a token file already exists. Remove it first with:
+      sudo cloudflared service uninstall
+  when: tunnel_has_service and not tunnel_has_token_file
+
+- name: Stop if there is no tunnel token
+  fail:
+    msg: "No tunnel token. Run macstrap again and paste it, or set MACSTRAP_CLOUDFLARED_TOKEN."
+  when: not tunnel_has_token_file and not macstrap_tunnel_has_token and not ansible_check_mode
+
+- name: Preview the tunnel setup
+  debug:
+    msg: >-
+      Would set up a Cloudflare Tunnel and private DNS for {{ macstrap_tunnel_hostname }}
+      {{ '' if tunnel_has_token_file else '(a real run asks for the tunnel token)' }}
+  when: ansible_check_mode and not tunnel_has_service
+
+# ── Private DNS ────────────────────────────────────────────────────────────
+# cloudflared ignores /etc/hosts and asks a DNS server directly, so a private
+# name needs one that knows it.
+- name: Install cloudflared and dnsmasq
+  community.general.homebrew:
+    name: "{{ item }}"
+    state: present
+    path: "{{ homebrew_prefix }}/bin"
+  loop: [cloudflared, dnsmasq]
+  environment:
+    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+  when: tunnel_has_brew or not ansible_check_mode
+
+- name: Find the Ethernet and Wi-Fi ports
+  shell: |
+    networksetup -listallhardwareports | awk '/^Hardware Port: (Ethernet|Wi-Fi)$/ {getline; print $2}'
+  register: tunnel_ports
+  changed_when: false
+  failed_when: tunnel_ports.stdout_lines | length == 0
+  check_mode: false
+
+- name: Check for the dnsmasq configuration directory
+  stat:
+    path: "{{ homebrew_prefix }}/etc/dnsmasq.d"
+  register: tunnel_dns_dir
+
+- name: Configure the private DNS
+  template:
+    src: dnsmasq.conf.j2
+    dest: "{{ homebrew_prefix }}/etc/dnsmasq.d/{{ macstrap_tunnel_hostname.split('.')[0] }}.conf"
+    mode: '0644'
+  register: tunnel_dns_config
+  when: tunnel_dns_dir.stat.exists or not ansible_check_mode
+
+# The label depends on the Homebrew version.
+- name: Find the dnsmasq system service
+  find:
+    paths: "{{ cloudflared_daemon_dir }}"
+    patterns: [sh.brew.dnsmasq.plist, homebrew.mxcl.dnsmasq.plist]
+  register: tunnel_dns_service
+
+- name: Start dnsmasq as a system service
+  command: "{{ homebrew_prefix }}/bin/brew services start dnsmasq"
+  environment:
+    PATH: "{{ homebrew_prefix }}/bin:{{ ansible_facts['env']['PATH'] }}"
+  become: true
+  when: tunnel_dns_service.files | length == 0
+
+- name: Restart dnsmasq
+  command: "launchctl kickstart -k system/{{ (tunnel_dns_service.files[0].path | basename | splitext)[0] }}"
+  become: true
+  when: tunnel_dns_service.files | length > 0 and tunnel_dns_config is changed
+
+# ── Tunnel ─────────────────────────────────────────────────────────────────
+- name: Create the token directory
+  file:
+    path: "{{ cloudflared_support_dir }}"
+    state: directory
+    mode: '0755'
+  become: true
+
+- name: Store the tunnel token
+  copy:
+    src: "{{ playbook_dir }}/.cloudflared_token"
+    dest: "{{ cloudflared_support_dir }}/token"
+    mode: '0600'
+  become: true
+  no_log: true
+  register: tunnel_token
+  when: macstrap_tunnel_has_token and not ansible_check_mode
+
+- name: Configure the tunnel service
+  template:
+    src: cloudflared.plist.j2
+    dest: "{{ cloudflared_daemon_dir }}/com.cloudflare.cloudflared.plist"
+    mode: '0644'
+  become: true
+  register: tunnel_service
+
+# launchd keeps the old arguments until the service is loaded again. Signals are
+# ignored so the service comes back even if this connection uses the tunnel.
+- name: Load the tunnel service
+  shell: |
+    trap '' HUP PIPE
+    launchctl bootout system/com.cloudflare.cloudflared >/dev/null 2>&1
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      launchctl bootstrap system '{{ cloudflared_daemon_dir }}/com.cloudflare.cloudflared.plist' >/dev/null 2>&1 && exit 0
+      sleep 1
+    done
+    echo "launchctl could not load the cloudflared service" >&2
+    exit 1
+  become: true
+  when: not ansible_check_mode and (tunnel_service is changed or tunnel_token is changed)
+
+- name: Wait for the tunnel
+  command:
+    argv: [/bin/bash, -c, "{{ macstrap_tunnel_script }}"]
+  register: tunnel_check
+  until: "'TUN:ok:' in tunnel_check.stdout and 'TUN:fail:' not in tunnel_check.stdout"
+  retries: "{{ macstrap_tunnel_retries }}"
+  delay: 3
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Stop if the tunnel does not work
+  fail:
+    msg: >-
+      {{ tunnel_check.stdout_lines | select('match', '^TUN:fail:')
+         | map('regex_replace', '^TUN:fail:', '') | join('; ') | default('no result from the check', true) }}.
+      See /Library/Logs/com.cloudflare.cloudflared.err.log on that Mac.
+  when: not ansible_check_mode and ('TUN:ok:' not in tunnel_check.stdout or 'TUN:fail:' in tunnel_check.stdout)
