@@ -36,6 +36,13 @@ if [ "$1" = rename ]; then
 elif [ -f "{state}" ] && [ "$3" = {UUID} ]; then
   sed "s/@NAME@/$(cat "{state}")/" "{template}"
 else exit 1; fi''')
+    # Like the real one, the exclusion is stored on the folder itself.
+    fake_mac._script(fake_mac.fakebin / "tmutil", f'''
+if [ "$1" = addexclusion ]; then
+  echo "tmutil $*" >> "{fake_mac.log}"
+  touch "$2/.excluded"
+elif [ -e "$2/.excluded" ]; then echo "[Excluded]  $2"
+else echo "[Included]  $2"; fi''')
     fake_mac.volumes = volumes
     fake_mac.unplug = state.unlink
     return fake_mac
@@ -81,6 +88,37 @@ def test_check_only_previews(disk) -> None:
     assert f"Would create {disk.volumes}/Work/projects" in r.stdout
     assert renames(disk) == []
     assert list((disk.volumes / "Old Disk").iterdir()) == []
+
+
+NO_BACKUP = {"work": Volume(
+    UUID, name="Work", directories=["projects", "cache", "old"], no_backup=["cache", "old"])}
+
+
+def exclusions(mac) -> list[str]:
+    return [c for c in mac.calls() if c.startswith("tmutil")]
+
+
+def test_folders_are_excluded_from_backups_once(disk, capsys) -> None:
+    (disk.volumes / "Old Disk/old").mkdir()
+    r = disk.run(volumes=NO_BACKUP, check=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert f"Would exclude {disk.volumes}/Work/cache from Time Machine" in r.stdout
+    assert exclusions(disk) == []
+
+    r = disk.run(volumes=NO_BACKUP)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exclusions(disk) == [
+        f"tmutil addexclusion {disk.volumes}/Work/{name}" for name in ("cache", "old")]
+    assert verify(disk, NO_BACKUP) is False
+
+    r = disk.run(volumes=NO_BACKUP)
+    assert "changed=0" in r.stdout
+    assert len(exclusions(disk)) == 2
+
+    (disk.volumes / "Work/cache/.excluded").unlink()
+    capsys.readouterr()
+    assert verify(disk, NO_BACKUP) is True
+    assert "cache is not excluded from Time Machine" in " ".join(capsys.readouterr().out.split())
 
 
 def test_unplugged_disk_is_reported_and_nothing_is_created(disk) -> None:
@@ -130,6 +168,8 @@ def test_volume_without_a_name_is_left_alone(disk) -> None:
     ('directories = ["a/../../b"]', "inside the volume"),
     ('directories = [1]', "inside the volume"),
     ('directories = "projects"', "must be a list"),
+    ('no_backup = ["../a"]', "no_backup must be paths inside the volume"),
+    ('directories = ["a"]\nno_backup = ["b"]', "not in directories: b"),
     ('name = "Work"\nmount_point = "/Volumes/Work"', "both name and mount_point"),
     (f'name = "Work"\n[volumes.b]\nuuid = "{UUID}"\nname = "work"', "same name"),
 ])

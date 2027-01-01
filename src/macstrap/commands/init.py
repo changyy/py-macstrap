@@ -57,6 +57,7 @@ cloudflared = false   # private remote access, see [cloudflared]
 # owners = true
 # name = "Work"                          # optional: rename the volume to this
 # directories = ["folder-a"]            # optional: create these if missing
+# no_backup = ["folder-a"]              # optional: keep these out of Time Machine
 
 # Private name for the cloudflared role. The tunnel token is asked for when needed;
 # never write it here.

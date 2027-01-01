@@ -12,6 +12,7 @@
   set_fact:
     layout_rename: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:rename:') | list }}"
     layout_mkdir: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:mkdir:') | list }}"
+    layout_exclude: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:exclude:') | list }}"
     layout_blocked: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:blocked:') | list }}"
     layout_ok: "{{ layout_before.stdout_lines | select('match', '^LAYOUT:[^:]*:ok:') | list }}"
 
@@ -31,8 +32,10 @@
     msg: >-
       {{ 'Would' if ansible_check_mode else 'Will' }}
       {{ 'rename ' ~ path ~ ' to ' ~ macstrap_volume_names[item.split(':')[1]]
-         if item.split(':')[2] == 'rename' else 'create ' ~ path }}
-  loop: "{{ layout_rename + layout_mkdir }}"
+         if item.split(':')[2] == 'rename'
+         else ('exclude ' ~ path ~ ' from Time Machine'
+               if item.split(':')[2] == 'exclude' else 'create ' ~ path) }}
+  loop: "{{ layout_rename + layout_mkdir + layout_exclude }}"
   vars:
     path: "{{ item | regex_replace('^LAYOUT:[^:]*:[^:]*:', '') }}"
 
@@ -53,10 +56,16 @@
     argv: [mkdir, -p, "{{ item | regex_replace('^LAYOUT:[^:]*:mkdir:', '') }}"]
   loop: "{{ layout_mkdir }}"
 
+# Marks the folder itself, so the exclusion follows it and needs no root.
+- name: Exclude folders from Time Machine
+  command:
+    argv: [tmutil, addexclusion, "{{ item | regex_replace('^LAYOUT:[^:]*:exclude:', '') }}"]
+  loop: "{{ layout_exclude }}"
+
 - name: Compare again after the changes
   command:
     argv: [/bin/bash, -c, "{{ macstrap_layout_script }}"]
   register: layout_after
   changed_when: false
   failed_when: layout_after.stdout_lines | reject('match', '^LAYOUT:[^:]*:ok:') | list | length > 0
-  when: not ansible_check_mode and (layout_rename + layout_mkdir) | length > 0
+  when: not ansible_check_mode and (layout_rename + layout_mkdir + layout_exclude) | length > 0

@@ -21,6 +21,7 @@ class Volume:
     mount_point: str | None = None
     name: str | None = None
     directories: list[str] = field(default_factory=list)
+    no_backup: list[str] = field(default_factory=list)  # subset of directories
 
 
 # Read-only. Prints one line per volume: VOL:<name>:ok|fail:<detail>
@@ -85,14 +86,16 @@ def parse_check_output(stdout: str, volumes: dict[str, Volume]) -> dict[str, tup
     return results
 
 
+# Folder arguments start with "-" if Time Machine must skip them, else with "+".
 # Read-only. Prints LAYOUT:<key>:<status>:<text> lines, where status is
 #   ok       text says what is already right
 #   rename   text is the current mount point
 #   mkdir    text is the folder to create, after any rename
+#   exclude  text is the folder to keep out of Time Machine, after any mkdir
 #   blocked  text says why nothing may be changed
 _LAYOUT_FUNCTION = r"""
 check_layout() {
-  local key="$1" uuid="$2" want="$3" info mount current root dir path
+  local key="$1" uuid="$2" want="$3" info mount current root arg dir path
   shift 3
   say() { echo "LAYOUT:$key:$1:$2"; }
   get() { printf '%s' "$info" | plutil -extract "$1" raw -o - - 2>/dev/null; }
@@ -116,15 +119,23 @@ check_layout() {
       say rename "$mount"
     fi
   fi
-  for dir in "$@"; do
+  for arg in "$@"; do
+    dir="${arg#?}"
     path="$mount/$dir"
     if [ -d "$path" ]; then say ok "$dir already exists"
-    elif [ -e "$path" ] || [ -L "$path" ]; then say blocked "$path is not a folder"
+    elif [ -e "$path" ] || [ -L "$path" ]; then say blocked "$path is not a folder"; continue
     elif ! [ -w "$mount" ]; then
       say blocked "$(id -un) cannot write to $mount; run: sudo chown $(id -un):staff '$mount'"
       return
     else say mkdir "$root/$dir"
     fi
+    case "$arg" in
+      -*)
+        case "$(tmutil isexcluded "$path" 2>/dev/null </dev/null)" in
+          "[Excluded]"*) say ok "$dir is not backed up by Time Machine" ;;
+          *) say exclude "$root/$dir" ;;
+        esac ;;
+    esac
   done
 }
 """
@@ -136,7 +147,8 @@ def build_layout_script(volumes: dict[str, Volume]) -> str:
         return ""
     lines = [_LAYOUT_FUNCTION]
     for key, v in volumes.items():
-        args = (key, v.uuid, v.name or "", *v.directories)
+        folders = [("-" if d in v.no_backup else "+") + d for d in v.directories]
+        args = (key, v.uuid, v.name or "", *folders)
         lines.append("check_layout " + " ".join(shlex.quote(a) for a in args))
     return "\n".join(lines) + "\n"
 
@@ -155,6 +167,8 @@ def parse_layout_output(
             text = f"mounted at {text}, should be named {volumes[key].name}"
         elif status == "mkdir":
             text = f"{text} does not exist"
+        elif status == "exclude":
+            text = f"{text} is not excluded from Time Machine"
         results[key].append((status == "ok", text))
     for key, found in results.items():
         if not found:

@@ -480,6 +480,7 @@ Optional; most setups do not need this. If your own workflow relies on fixed pat
 uuid = "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
 name = "Work"                         # mounted at /Volumes/Work; use instead of mount_point
 directories = ["folder-a", "folder-b/sub"]  # owned by the SSH user
+no_backup = ["folder-a"]                    # of these, skip in Time Machine
 ```
 
 This runs with every `macstrap run`, or alone with `--tag volumes`. Use `--check` to preview it.
@@ -488,10 +489,11 @@ This runs with every `macstrap run`, or alone with `--tag volumes`. Use `--check
 |---|---|
 | Name and folders are already right | Reported, nothing is changed |
 | Name differs or a folder is missing | Volume renamed, folder created |
+| A `no_backup` folder is still backed up | Folder excluded from Time Machine |
 | Disk is not connected | Run stops, nothing is created on the internal disk |
 | Name is used by something else in `/Volumes` | Run stops, nothing is renamed |
 
-Existing folders and their permissions are left alone, and folders you remove from the list are not deleted. macstrap never formats, partitions or erases a disk. Renaming changes the path, so first stop programs that use the old one.
+Existing folders and their permissions are left alone, and folders you remove from the list are not deleted. Folders in `no_backup` are marked with `tmutil addexclusion`; the mark moves with the folder and stays when you remove it from the list (undo with `tmutil removeexclusion <folder>`). macstrap never formats, partitions or erases a disk. Renaming changes the path, so first stop programs that use the old one.
 
 #### Layering config directories
 

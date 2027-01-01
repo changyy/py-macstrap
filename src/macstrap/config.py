@@ -57,6 +57,7 @@ _VOLUME_KEYS: dict[str, type] = {
     "mount_point":    str,
     "name":           str,
     "directories":    list,
+    "no_backup":      list,
 }
 _VOLUME_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9 ._-]*[A-Za-z0-9_-])?")
 _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
@@ -179,10 +180,12 @@ def _merge_volumes(path: Path, table: dict[str, Any], merged: dict[str, dict[str
             raise click.ClickException(
                 f"{where} name may only use letters, digits, spaces, '.', '-' and '_'"
             )
-        for directory in values.get("directories", []):
+        for key, directory in [
+            (key, d) for key in ("directories", "no_backup") for d in values.get(key, [])
+        ]:
             if not _is_relative_dir(directory):
                 raise click.ClickException(
-                    f"{where} directories must be paths inside the volume such as "
+                    f"{where} {key} must be paths inside the volume such as "
                     f"'projects', got {directory!r}"
                 )
         merged.setdefault(name, {}).update(values)
@@ -454,6 +457,12 @@ def load_settings(config_dirs: list[Path]) -> Settings:
             raise click.ClickException(
                 f"[volumes.{name}] has no uuid. Set it in this machine's config dir; find it with: "
                 "diskutil info /Volumes/<name> | grep 'Volume UUID'"
+            )
+        unlisted = set(values.get("no_backup", [])) - set(values.get("directories", []))
+        if unlisted:
+            raise click.ClickException(
+                f"[volumes.{name}] no_backup has folders that are not in directories: "
+                + ", ".join(sorted(unlisted))
             )
         settings.volumes[name] = Volume(**values)
     if settings.roles["cloudflared"] and not settings.tunnel_hostname:
