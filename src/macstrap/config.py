@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import fnmatch
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,7 @@ except ModuleNotFoundError:
 
 import click
 
+from macstrap.gitsetup import GitSettings
 from macstrap.macos import PREFERENCES
 from macstrap.volumes import Volume
 
@@ -59,7 +61,7 @@ _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
-_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "secrets")
+_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "git", "secrets")
 
 
 @dataclass
@@ -81,6 +83,7 @@ class Settings:
     volumes: dict[str, Volume] = field(default_factory=dict)
     tunnel_hostname: str | None = None
     macos: dict[str, bool] = field(default_factory=dict)  # only what is declared
+    git: GitSettings = field(default_factory=GitSettings)
     secrets: SecretSettings = field(default_factory=SecretSettings)
     warnings: list[str] = field(default_factory=list)
 
@@ -249,6 +252,27 @@ def _merge_secrets(path: Path, table: dict[str, Any], merged: SecretSettings) ->
     return notes
 
 
+_GIT_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+
+
+def _merge_git(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    for key, value in table.items():
+        if key not in vars(settings.git):
+            settings.warnings.append(_unknown(path, "[git] key", key, vars(settings.git)))
+            continue
+        if key == "protect_branches":
+            if not isinstance(value, list) or not all(
+                isinstance(v, str) and _GIT_BRANCH.fullmatch(v) for v in value
+            ):
+                raise click.ClickException(
+                    f"{path}: [git] protect_branches must be a list of branch names, got {value!r}"
+                )
+        elif not (isinstance(value, str) and value.strip() == value and value.isprintable()
+                  and value):
+            raise click.ClickException(f"{path}: [git] {key} must be text, got {value!r}")
+        setattr(settings.git, key, value)
+
+
 def _read_toml(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as f:
@@ -280,6 +304,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_server(path, _table(path, data, "server"), settings)
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
         _merge_macos(path, _table(path, data, "macos"), settings)
+        _merge_git(path, _table(path, data, "git"), settings)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
         settings.warnings += _merge_secrets(
             path, _table(path, data, "secrets"), settings.secrets
@@ -289,6 +314,12 @@ def load_settings(config_dirs: list[Path]) -> Settings:
     for dest in dests:
         if dests.count(dest) > 1:
             raise click.ClickException(f"[secrets.files] uses {dest} more than once")
+    token = settings.git.github_token
+    if token and not any(fnmatch.fnmatchcase(token, p) for p in settings.secrets.keychain):
+        raise click.ClickException(
+            f"[git] github_token = '{token}' is not sent to this Mac. Add it to [secrets]:\n\n"
+            f'  [secrets]\n  keychain = ["{token}"]'
+        )
     _check_volume_names(volumes)
     for name, values in volumes.items():
         if "uuid" not in values:

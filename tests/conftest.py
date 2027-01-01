@@ -13,6 +13,7 @@ import pytest
 
 from macstrap.commands.run import _build_workspace
 from macstrap.config import ROLE_DEFAULTS
+from macstrap.gitsetup import GitSettings
 
 # Stand-in for community.general.homebrew / homebrew_cask. Records every call
 # and fails for any package whose name starts with "broken".
@@ -108,7 +109,7 @@ class FakeMac:
             extra: dict | None = None, server: dict | None = None,
             volumes: dict | None = None, tunnel_hostname: str | None = None,
             tunnel_token: str | None = None, automount: bool = False,
-            macos: dict | None = None,
+            macos: dict | None = None, git: GitSettings | None = None,
             **packages: list) -> subprocess.CompletedProcess:
         ws = self.root / "workspace"
         shutil.rmtree(ws, ignore_errors=True)
@@ -118,7 +119,7 @@ class FakeMac:
         _build_workspace(ws, "fakemac", "tester", packages, settings, "unused",
                          server=server, volumes=volumes,
                          tunnel_hostname=tunnel_hostname, tunnel_token=tunnel_token,
-                         automount=automount, macos=macos)
+                         automount=automount, macos=macos, git=git)
 
         variables = {
             "ansible_connection": "local",
@@ -134,7 +135,7 @@ class FakeMac:
         if check:
             cmd.append("--check")
         env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "XDG_"))},
             "HOME": str(self.home),
             "PATH": f"{self.fakebin}:{Path(sys.executable).parent}:{os.environ['PATH']}",
             "ANSIBLE_COLLECTIONS_PATH": str(self.root / "collections"),

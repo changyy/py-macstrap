@@ -313,6 +313,24 @@ clock_seconds = true  # show seconds in the menu bar clock
 
 They run with every `macstrap run`, or alone with `--tag macos`. The menu bar is refreshed only when something changed; apps that are already open may need a restart to show 24-hour time.
 
+#### Git
+
+Optional Git settings for the SSH user. Anything you leave out is not changed:
+
+```toml
+[git]
+user_name = "Your Name"
+user_email = "you@example.com"
+protect_branches = ["main", "master"]
+github_token = "example-token"        # a name from [secrets] keychain
+```
+
+They run with every `macstrap run`, or alone with `--tag git`, and `verify` reports what differs.
+
+**`protect_branches`** installs one pre-push hook for all repositories of that user. It refuses a push that would overwrite or delete these branches; normal pushes, other branches and the hooks of each repository work as before. This guards against mistakes only: `git push --no-verify` and the GitHub API bypass it. It needs Git 2.54 or newer; if the Mac has an older one, add `git` to `packages-brew.txt`.
+
+**`github_token`** lets Git read the token from the macstrap keychain whenever it connects to github.com, and replaces other credential helpers for github.com. `git@github.com:` addresses are switched to HTTPS, so no SSH key is needed. Use a fine-grained token that covers only the repositories this Mac needs. In an SSH session Git asks once for the login password of the Mac to unlock the keychain; without a terminal it stops with a message instead.
+
 #### Secrets
 
 `macstrap vault` keeps passwords, tokens and key files in one encrypted file, and `macstrap run` sends each Mac only the ones it needs.

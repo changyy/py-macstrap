@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from macstrap import macos as macos_prefs
-from macstrap import delivery, screensharing, tunnel
+from macstrap import delivery, gitsetup, screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -349,6 +349,20 @@ def _print_macos(stdout: str, wanted: dict[str, bool]) -> bool:
     return not all(results.values())
 
 
+def _print_git(stdout: str, git: gitsetup.GitSettings) -> bool:
+    """Print Git settings. Returns True if any differ from the config."""
+    results = gitsetup.parse_output(stdout, git)
+    console.print("[bold]  Git[/]")
+    for name, (ok, detail) in results.items():
+        value = getattr(git, name)
+        want = ", ".join(value) if isinstance(value, list) else value
+        icon = "[green]✓[/]" if ok else "[red]✗[/]"
+        note = "" if ok else f"  [red dim]({escape(detail)})[/]"
+        console.print(f"  {icon}  {name} = {escape(want)}{note}")
+    console.print()
+    return not all(ok for ok, _ in results.values())
+
+
 def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     """Print volume checks. Returns True if any volume is missing or wrong."""
     layout = parse_layout_output(stdout, volumes)
@@ -451,6 +465,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     script += build_check_script(settings.volumes)
     script += build_layout_script(settings.volumes)
     script += macos_prefs.build_check_script(settings.macos)
+    script += gitsetup.build_script(settings.git)
     script += screensharing.CHECK_SCRIPT
     hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
     script += tunnel.build_check_script(hostname)
@@ -478,6 +493,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     wrong_power = bool(server) and _print_power(result.stdout, server)
     no_automount = automount and _print_automount(result.stdout)
     wrong_macos = bool(settings.macos) and _print_macos(result.stdout, settings.macos)
+    wrong_git = bool(settings.git.declared()) and _print_git(result.stdout, settings.git)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
     bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
     bad_secrets = chosen is not None and delivery.deliver(
@@ -490,6 +506,6 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print("[bold]  Screen Sharing (VNC)[/]")
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
-    failed = has_missing or wrong_power or no_automount or wrong_macos
+    failed = has_missing or wrong_power or no_automount or wrong_macos or wrong_git
     failed = failed or bad_volume or bad_tunnel or bad_secrets
     sys.exit(1 if failed else 0)

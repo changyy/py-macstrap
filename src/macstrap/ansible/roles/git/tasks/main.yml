@@ -1,0 +1,36 @@
+---
+# Git settings of the SSH user (see macstrap/gitsetup.py). Never needs sudo.
+# The scripts go through stdin: in arguments Ansible would expand $HOME, which
+# must stay as it is in the files they write.
+- name: Compare Git settings
+  command:
+    argv: [/bin/bash, -s]
+    stdin: "{{ macstrap_git_check }}"
+  register: git_before
+  changed_when: false
+  check_mode: false
+
+- name: Sort out what differs
+  set_fact:
+    git_todo: "{{ git_before.stdout_lines | select('match', '^GIT:[^:]*:todo:') | map('regex_replace', '^GIT:([^:]*):.*', '\\1') | list }}"
+    git_blocked: "{{ git_before.stdout_lines | select('match', '^GIT:[^:]*:blocked:') | map('regex_replace', '^GIT:([^:]*):blocked:', '\\1: ') | list }}"
+
+# A preview may come before Homebrew has installed a newer Git.
+- name: Stop if a Git setting is not possible
+  fail:
+    msg: "Git was not changed. {{ git_blocked | join('; ') }}"
+  when: git_blocked | length > 0 and not ansible_check_mode
+
+- name: Git settings notice
+  debug:
+    msg: >-
+      {{ 'All Git settings already correct' if (git_todo + git_blocked) | length == 0
+         else ('Would set: ' if ansible_check_mode else 'Setting: ') ~ (git_todo + git_blocked) | join(', ') }}
+
+- name: Apply Git settings
+  command:
+    argv: [/bin/bash, -s]
+    stdin: "{{ macstrap_git_apply }}"
+  register: git_after
+  failed_when: git_after.rc != 0 or git_after.stdout_lines | reject('match', '^GIT:[^:]*:ok:') | list | length > 0
+  when: git_todo | length > 0
