@@ -182,6 +182,71 @@ def test_import(store, mac, monkeypatch):
     assert "2 same" in cli("import", "--prefix", "demo-").output
 
 
+@pytest.fixture
+def conflict(store, mac, monkeypatch):
+    """The keychain has new values for a-1, a-2 and b-1, and one unsupported name."""
+    monkeypatch.setattr(vault_cmd.sys, "platform", "darwin")
+    monkeypatch.setattr(vault_cmd, "_can_ask", lambda: True)
+    s = mac.state()
+    names = ("a-1", "a-2", "b-1", "b-new", "a odd")
+    s["chains"]["login.keychain-db"].update(
+        locked=False, items={n: [n, f"fresh-{n}".encode().hex()] for n in names})
+    mac.db.write_text(json.dumps(s))
+    cli("init")
+    for name in ("a-1", "a-2", "b-1"):
+        cli("set", name, stdin="old")
+
+    def values():
+        vault = Vault.open(Path(".vault"), store)
+        return {n: i.data.decode().removeprefix("fresh-") for n, i in vault.items.items()}
+    return values
+
+
+BOTH = ("import", "--prefix", "a", "--prefix", "b-")
+OLD = {"a-1": "old", "a-2": "old", "b-1": "old"}
+
+
+def test_import_asks_for_each_conflict(conflict):
+    # skip a-1; a-2 under a new name (taken, invalid, free); replace b-1; save
+    r = cli(*BOTH, stdin="s\nn\nb-new\nbad name\na-2-mac\nr\ny\n")
+    assert r.exit_code == 0, r.output
+    assert "already used" in r.output and "Invalid name" in r.output
+    assert "1 skipped: unsupported name" in r.output and "fresh" not in r.output
+    assert conflict() == {**OLD, "a-2-mac": "a-2", "b-1": "b-1", "b-new": "b-new"}
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ("sa\ny\n", {**OLD, "b-new": "b-new"}),
+    ("s\nra\ny\n", {"a-1": "old", "a-2": "a-2", "b-1": "b-1", "b-new": "b-new"}),
+    ("r\nq\n", OLD),
+    ("ra\nn\n", OLD),
+    ("r\n", OLD),  # input ends half way
+])
+def test_import_conflicts_all_or_nothing(conflict, answers, expected):
+    cli(*BOTH, stdin=answers)
+    assert conflict() == expected
+
+
+def test_import_without_questions(conflict, monkeypatch):
+    r = cli(*BOTH, "--dry-run", "--on-conflict", "replace")
+    assert r.exit_code == 0 and "3 replace" in r.output and conflict() == OLD
+    assert "3 differs" in cli(*BOTH, "--dry-run").output and conflict() == OLD
+    assert cli(*BOTH, "--replace", "--on-conflict", "skip").exit_code == 1
+    assert cli(*BOTH, "--yes").exit_code == 0
+    assert conflict() == {**OLD, "b-new": "b-new"}
+    monkeypatch.setattr(vault_cmd, "_can_ask", lambda: False)
+    assert "3 differs, kept" in cli(*BOTH, "--on-conflict", "ask").output
+    assert cli(*BOTH, "--replace", "--yes").exit_code == 0
+    assert conflict() == {n: n for n in (*OLD, "b-new")}
+
+
+def test_import_suffix(conflict):
+    r = cli(*BOTH, "--prefix", "zz-", "--suffix", "-1", "--suffix", "-new", "--dry-run")
+    assert "2 differs" in r.output and "1 new" in r.output and "a-2" not in r.output
+    assert "No matches for --prefix zz-" in r.output
+    assert cli("import", "--prefix", "a", "--suffix", "").exit_code == 1
+
+
 def test_parse_security_password():
     assert parse_security_password('password: "a"b"\n') == b'a"b'
     assert parse_security_password('password: 0xE5AF86  "\\345"\n') == "密".encode()

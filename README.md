@@ -402,7 +402,14 @@ Files are written with mode 600. macstrap does not replace a file it did not wri
 
 This protects against searching files, accidental commits and copied backups. While the keychain is unlocked, any program running as that user can read it. It also requires that the sudo password is the login keychain's password, which is the macOS default.
 
-**Existing keychain items:** `macstrap vault import --prefix example-` copies generic passwords from this Mac's login keychain if their account and service are the same name. It shows the list and asks first.
+**Existing keychain items:** copy generic passwords from this Mac's login keychain if their account and service are the same name:
+
+```
+% macstrap vault import --prefix app-one- --prefix app-two- --suffix -password --dry-run
+% macstrap vault import --prefix app-one- --prefix app-two- --suffix -password
+```
+
+A name must start with any `--prefix` and, if you give `--suffix`, end with any of them. If the vault already has a different value, you choose for each item: skip, replace, or store it under a new name. Values are never shown, and nothing is saved until the end. In scripts use `--on-conflict skip` or `--on-conflict replace` with `--yes`; without a terminal the default is skip.
 
 #### Private remote access (Cloudflare Tunnel)
 

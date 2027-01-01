@@ -214,49 +214,130 @@ def _keychain_value(name: str) -> bytes | None:
     return parse_security_password(r.stderr) if r.returncode == 0 else None
 
 
+def _can_ask() -> bool:
+    return sys.stdin.isatty()
+
+
+def _resolve_conflicts(conflicts: dict[str, Item], taken: set[str]) -> dict[str, Item]:
+    """Ask what to do with each item whose value differs. Never shows values."""
+    chosen: dict[str, Item] = {}
+    console.print(
+        f"\n  {len(conflicts)} item(s) have a different value in the vault.\n"
+        "  [dim]s = skip, r = replace, n = store under a new name,\n"
+        "  sa = skip all remaining, ra = replace all remaining, q = quit without saving[/]"
+    )
+    answers = click.Choice(["s", "r", "n", "sa", "ra", "q"])
+    for_all = ""
+    for name, item in conflicts.items():
+        answer = for_all or click.prompt(f"  {name}", type=answers, default="s")
+        if answer == "q":
+            console.print("  Nothing was saved.")
+            raise SystemExit(1)
+        if answer in ("sa", "ra"):
+            for_all = answer = answer[0]
+        if answer == "r":
+            chosen[name] = item
+        elif answer == "n":
+            chosen[_ask_new_name(taken | set(chosen))] = item
+    return chosen
+
+
+def _ask_new_name(taken: set[str]) -> str:
+    while True:
+        name: str = click.prompt("    New name")
+        try:
+            check_name(name)
+        except click.ClickException as e:
+            console.print(f"    {escape(e.message)}")
+            continue
+        if name not in taken:
+            return name
+        console.print(f"    '{escape(name)}' is already used.")
+
+
 @vault_group.command("import")
 @click.option("--prefix", multiple=True, required=True, help="Start of the names (repeatable).")
-@click.option("--replace", is_flag=True, help="Also change items whose value differs.")
+@click.option("--suffix", multiple=True, help="Only names that also end like this (repeatable).")
+@click.option(
+    "--on-conflict", type=click.Choice(["ask", "skip", "replace"]), default=None,
+    help="When the vault has a different value. Default: ask, or skip with --yes or no terminal.",
+)
+@click.option("--replace", is_flag=True, help="Same as --on-conflict replace.")
+@click.option("--dry-run", is_flag=True, help="Only show what would happen.")
 @click.option("--yes", is_flag=True, help="Do not ask before saving.")
 @vault_option
 def cmd_vault_import(
-    prefix: tuple[str, ...], replace: bool, yes: bool, vault_path: str | None
+    prefix: tuple[str, ...], suffix: tuple[str, ...], on_conflict: str | None, replace: bool,
+    dry_run: bool, yes: bool, vault_path: str | None,
 ) -> None:
     """Copy items from this Mac's login keychain. The keychain is not changed.
 
-    Only generic passwords whose account and service are the same name.
+    Takes names that start with any --prefix and, if given, end with any
+    --suffix. Only generic passwords whose account and service are the same
+    name. Everything is saved at once at the end, or not at all.
     """
     if sys.platform != "darwin":
         raise click.ClickException("import needs a macOS keychain")
-    if not all(prefix):
-        raise click.ClickException("--prefix must not be empty")
+    if not all(prefix) or not all(suffix):
+        raise click.ClickException("--prefix and --suffix must not be empty")
+    if replace and on_conflict not in (None, "replace"):
+        raise click.ClickException(f"--replace contradicts --on-conflict {on_conflict}")
+    if replace:
+        on_conflict = "replace"
+    if on_conflict is None:
+        on_conflict = "skip" if yes else "ask"
+    if on_conflict == "ask" and not dry_run and not _can_ask():
+        on_conflict = "skip"
+
     vault = _open(vault_path)
     names, other = _keychain_names(prefix)
-    counts = {"new": 0, "replace": 0, "same": 0, "differs, kept": 0, "unreadable": 0}
+    if suffix:
+        names = [n for n in names if n.endswith(suffix)]
+        other = [n for n in other if n.endswith(suffix)]
+    counts: dict[str, int] = {}
     changed: dict[str, Item] = {}
+    conflicts: dict[str, Item] = {}
+    differs = {"ask": "differs", "skip": "differs, kept", "replace": "replace"}[on_conflict]
+
+    def report(name: str, state: str) -> None:
+        counts[state] = counts.get(state, 0) + 1
+        console.print(f"  {escape(name)}  [dim]({state})[/]", soft_wrap=True)
+
     for name in names:
-        check_name(name)
+        try:
+            check_name(name)
+        except click.ClickException:
+            report(name, "skipped: unsupported name")
+            continue
         value = _keychain_value(name)
         old = vault.items.get(name)
         if not value or len(value) > MAX_KEYCHAIN_BYTES:
-            state = "unreadable"
-        elif old and old.data == value:
-            state = "same"
-        elif old and not replace:
-            state = "differs, kept"
-        else:
-            state = "replace" if old else "new"
+            report(name, "unreadable")
+        elif old is None:
             changed[name] = Item("text", value)
-        counts[state] += 1
-        console.print(f"  {escape(name)}  [dim]({state})[/]", soft_wrap=True)
+            report(name, "new")
+        elif old.data == value:
+            report(name, "same")
+        else:
+            (changed if on_conflict == "replace" else conflicts)[name] = Item("text", value)
+            report(name, differs)
     for name in other:
-        console.print(f"  {escape(name)}  [dim](skipped: account differs)[/]", soft_wrap=True)
-    console.print("\n  " + (", ".join(f"{n} {s}" for s, n in counts.items() if n) or "No matches"))
-    if changed and (yes or click.confirm(f"  Save {len(changed)} item(s)?")):
-        vault.items.update(changed)
-        vault.save()
-        console.print(f"  [green]✓[/]  {len(changed)} item(s) stored")
-    if counts["unreadable"]:
+        report(name, "skipped: account differs")
+    for start in prefix:
+        if not any(n.startswith(start) for n in names + other):
+            console.print(f"  [yellow]No matches for --prefix {escape(start)}[/]", soft_wrap=True)
+    console.print("\n  " + (", ".join(f"{n} {s}" for s, n in counts.items()) or "No matches"))
+
+    if dry_run:
+        console.print("  Dry run, nothing was saved.")
+    else:
+        if conflicts and on_conflict == "ask":
+            changed.update(_resolve_conflicts(conflicts, set(vault.items) | set(names)))
+        if changed and (yes or click.confirm(f"  Save {len(changed)} item(s)?")):
+            vault.items.update(changed)
+            vault.save()
+            console.print(f"  [green]✓[/]  {len(changed)} item(s) stored")
+    if "unreadable" in counts:
         raise SystemExit(1)
 
 
