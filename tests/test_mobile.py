@@ -35,7 +35,7 @@ class Mac:
         self.bin, self.log = root / "bin", root / "calls.log"
         for d in (self.home, self.web, self.bin):
             d.mkdir()
-        self.java = root / "jdk"
+        self.java = root / "open.jdk/Contents/Home"
         self.script(self.java / "bin/java", "exit 0")
         # curl -fsSL --retry 3 [-o file] url
         self.script(self.bin / "curl", f'''
@@ -142,6 +142,19 @@ def test_installs_once_and_keeps_the_shell_file(mac) -> None:
     assert states(mac.run("apply")) == {"ok"}
     assert len(mac.calls()) == count
     assert (mac.home / ".zshenv").read_text() == text
+
+
+def test_jdk_is_registered_for_java_home(mac) -> None:
+    link = mac.home / "Library/Java/JavaVirtualMachines/macstrap.jdk"
+    assert mac.run("check")["java_link"][0] == "todo"
+    assert not link.is_symlink()
+    link.parent.mkdir(parents=True)
+    link.symlink_to("/old.jdk")
+    assert states(mac.run("apply")) == {"ok"}
+    assert link.readlink() == mac.root / "open.jdk"
+    link.unlink()
+    link.mkdir()
+    assert "not created by macstrap" in mac.run("apply")["java_link"][1]
 
 
 def test_a_new_version_replaces_the_old_one(mac) -> None:

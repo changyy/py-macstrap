@@ -350,7 +350,7 @@ packages = ["platform-tools", "platforms;android-36", "build-tools;36.0.0"]
 Add `openjdk@17` to `packages-brew.txt`. To run only this part, use `--tag homebrew --tag mobile`; the downloads are several GB. `verify` compares the versions.
 
 - Downloads come from Google and are checked against its published checksums.
-- `PATH`, `JAVA_HOME` and `ANDROID_HOME` are set in a marked block in `~/.zshenv`; the rest of the file is kept. Flutter is also configured to use this SDK and JDK.
+- `PATH`, `JAVA_HOME` and `ANDROID_HOME` are set in a marked block in `~/.zshenv`; the rest of the file is kept. Flutter is also configured to use this SDK and JDK. The JDK is linked in `~/Library/Java/JavaVirtualMachines`, so `/usr/libexec/java_home` finds it.
 - Changing `version` replaces the Flutter folder on the next run. A folder that macstrap did not install is never replaced.
 - Android packages you no longer declare stay installed.
 

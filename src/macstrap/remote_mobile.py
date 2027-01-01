@@ -88,6 +88,34 @@ class Java:
         return self.home
 
 
+class JavaLink:
+    """Scripts often ask /usr/libexec/java_home, which does not look in Homebrew."""
+
+    name = "java_link"
+    path = "~/Library/Java/JavaVirtualMachines/macstrap.jdk"
+
+    def __init__(self, config):
+        self.bundle = config["android"]["java_home"].split("/Contents/Home")[0]
+
+    def problem(self):
+        path = home(self.path)
+        if os.path.islink(path):
+            return None if os.readlink(path) == self.bundle else "points to another JDK"
+        if os.path.exists(path):
+            raise Blocked(f"{self.path} was not created by macstrap")
+        return "java_home does not find this JDK"
+
+    def text(self):
+        return "java_home finds this JDK"
+
+    def install(self):
+        path = home(self.path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.islink(path):
+            os.remove(path)
+        os.symlink(self.bundle, path)
+
+
 class CommandLineTools:
     name = "android_tools"
 
@@ -277,7 +305,10 @@ class Shell:
 def items(config):
     found = []
     if "android" in config:
-        found += [Java, CommandLineTools, AndroidPackages]
+        found.append(Java)
+        if config["android"]["java_home"].endswith(".jdk/Contents/Home"):
+            found.append(JavaLink)
+        found += [CommandLineTools, AndroidPackages]
     if "flutter" in config:
         found.append(Flutter)
         if "android" in config:
