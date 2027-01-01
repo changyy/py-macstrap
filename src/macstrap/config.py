@@ -18,6 +18,7 @@ import click
 
 from macstrap.gitsetup import GitSettings
 from macstrap.macos import PREFERENCES
+from macstrap.mobile import MobileSettings
 from macstrap.volumes import Volume
 
 ROLE_DEFAULTS: dict[str, bool] = {
@@ -61,7 +62,8 @@ _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
-_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "git", "secrets")
+_SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "git", "flutter",
+             "android", "secrets")
 
 
 @dataclass
@@ -84,6 +86,7 @@ class Settings:
     tunnel_hostname: str | None = None
     macos: dict[str, bool] = field(default_factory=dict)  # only what is declared
     git: GitSettings = field(default_factory=GitSettings)
+    mobile: MobileSettings = field(default_factory=MobileSettings)
     secrets: SecretSettings = field(default_factory=SecretSettings)
     warnings: list[str] = field(default_factory=list)
 
@@ -273,6 +276,77 @@ def _merge_git(path: Path, table: dict[str, Any], settings: Settings) -> None:
         setattr(settings.git, key, value)
 
 
+_FLUTTER_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_ANDROID_PACKAGE = re.compile(r"[a-z][a-z-]*(;[A-Za-z0-9._-]+)*")
+_TARGET_PATH = re.compile(r"(~|/[A-Za-z0-9@._-]+)(/[A-Za-z0-9@._-]+)+")  # also used in PATH
+
+
+def _is_target_path(value: Any) -> bool:
+    return isinstance(value, str) and bool(_TARGET_PATH.fullmatch(value)) and not (
+        {".", ".."} & set(value.split("/"))
+    )
+
+
+def _merge_flutter(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    flutter = settings.mobile.flutter
+    for key, value in table.items():
+        if key not in vars(flutter):
+            settings.warnings.append(_unknown(path, "[flutter] key", key, vars(flutter)))
+            continue
+        if key == "version" and not (
+            isinstance(value, str) and _FLUTTER_VERSION.fullmatch(value)
+        ):
+            raise click.ClickException(
+                f"{path}: [flutter] version must be a stable release such as '3.47.6', "
+                f"got {value!r}"
+            )
+        if key == "path" and not _is_target_path(value):
+            raise click.ClickException(
+                f"{path}: [flutter] path must be a path on the target without spaces, such as "
+                f"'~/flutter', got {value!r}"
+            )
+        setattr(flutter, key, value)
+
+
+def _merge_android(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    android = settings.mobile.android
+    for key, value in table.items():
+        if key not in vars(android):
+            settings.warnings.append(_unknown(path, "[android] key", key, vars(android)))
+            continue
+        if key in ("sdk", "java_home") and not _is_target_path(value):
+            raise click.ClickException(
+                f"{path}: [android] {key} must be a path on the target without spaces, such as "
+                f"'~/Library/Android/sdk', got {value!r}"
+            )
+        if key == "accept_licenses" and not isinstance(value, bool):
+            raise click.ClickException(
+                f"{path}: [android] accept_licenses must be true or false, got {value!r}"
+            )
+        if key == "packages" and not (isinstance(value, list) and all(
+            isinstance(v, str) and _ANDROID_PACKAGE.fullmatch(v) for v in value
+        )):
+            raise click.ClickException(
+                f"{path}: [android] packages must be a list of sdkmanager names such as "
+                f"'platforms;android-36', got {value!r}"
+            )
+        setattr(android, key, value)
+
+
+def _check_mobile(mobile: MobileSettings) -> None:
+    if bool(mobile.flutter.version) != bool(mobile.flutter.path):
+        raise click.ClickException("[flutter] needs both version and path")
+    android = mobile.android
+    if not android.sdk and (android.packages or android.accept_licenses):
+        raise click.ClickException("[android] needs sdk, the folder for the Android SDK")
+    if android.packages and not android.accept_licenses:
+        raise click.ClickException(
+            "Installing Android packages accepts Google's licenses. Read them at\n"
+            "https://developer.android.com/studio/terms and then set in [android]:\n\n"
+            "  accept_licenses = true"
+        )
+
+
 def _read_toml(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as f:
@@ -305,6 +379,8 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_volumes(path, _table(path, data, "volumes"), volumes)
         _merge_macos(path, _table(path, data, "macos"), settings)
         _merge_git(path, _table(path, data, "git"), settings)
+        _merge_flutter(path, _table(path, data, "flutter"), settings)
+        _merge_android(path, _table(path, data, "android"), settings)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
         settings.warnings += _merge_secrets(
             path, _table(path, data, "secrets"), settings.secrets
@@ -320,6 +396,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
             f"[git] github_token = '{token}' is not sent to this Mac. Add it to [secrets]:\n\n"
             f'  [secrets]\n  keychain = ["{token}"]'
         )
+    _check_mobile(settings.mobile)
     _check_volume_names(volumes)
     for name, values in volumes.items():
         if "uuid" not in values:

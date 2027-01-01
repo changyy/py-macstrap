@@ -1,0 +1,33 @@
+---
+# Flutter and the Android SDK (see macstrap/mobile.py). Never needs sudo.
+- name: Compare Flutter and the Android SDK
+  command:
+    argv: [/usr/bin/python3, "-", check, "{{ macstrap_mobile_config | to_json }}"]
+    stdin: "{{ macstrap_mobile_script }}"
+  register: mobile_before
+  changed_when: false
+  check_mode: false
+
+- name: Sort out what is missing
+  set_fact:
+    mobile_todo: "{{ mobile_before.stdout_lines | reject('match', '^SDK:[^:]*:ok:') | map('regex_replace', '^SDK:([^:]*):[^:]*:', '\\1: ') | list }}"
+    mobile_blocked: "{{ mobile_before.stdout_lines | select('match', '^SDK:[^:]*:blocked:') | map('regex_replace', '^SDK:([^:]*):blocked:', '\\1: ') | list }}"
+
+# A preview may come before Homebrew has installed the JDK.
+- name: Stop if something is in the way
+  fail:
+    msg: "Flutter and the Android SDK were not changed. {{ mobile_blocked | join('; ') }}"
+  when: mobile_blocked | length > 0 and not ansible_check_mode
+
+- name: Flutter and Android SDK notice
+  debug:
+    msg: >-
+      {{ 'Flutter and the Android SDK are already correct' if mobile_todo | length == 0
+         else ('Would install: ' if ansible_check_mode else 'Installing (this can take several minutes): ')
+              ~ mobile_todo | join('; ') }}
+
+- name: Install Flutter and the Android SDK
+  command:
+    argv: [/usr/bin/python3, "-", apply, "{{ macstrap_mobile_config | to_json }}"]
+    stdin: "{{ macstrap_mobile_script }}"
+  when: mobile_todo | length > 0

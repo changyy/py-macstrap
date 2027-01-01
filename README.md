@@ -331,6 +331,29 @@ They run with every `macstrap run`, or alone with `--tag git`, and `verify` repo
 
 **`github_token`** lets Git read the token from the macstrap keychain whenever it connects to github.com, and replaces other credential helpers for github.com. `git@github.com:` addresses are switched to HTTPS, so no SSH key is needed. Use a fine-grained token that covers only the repositories this Mac needs. In an SSH session Git asks once for the login password of the Mac to unlock the keychain; without a terminal it stops with a message instead.
 
+#### Flutter and Android SDK
+
+Optional. Installs exactly the declared versions, without Android Studio:
+
+```toml
+[flutter]
+version = "3.47.6"                # a stable release
+path = "~/flutter"
+
+[android]
+sdk = "~/Library/Android/sdk"
+accept_licenses = true            # you have read https://developer.android.com/studio/terms
+packages = ["platform-tools", "platforms;android-36", "build-tools;36.0.0"]
+# java_home = "..."               # default: openjdk@17 from Homebrew
+```
+
+Add `openjdk@17` to `packages-brew.txt`. To run only this part, use `--tag homebrew --tag mobile`; the downloads are several GB. `verify` compares the versions.
+
+- Downloads come from Google and are checked against its published checksums.
+- `PATH`, `JAVA_HOME` and `ANDROID_HOME` are set in a marked block in `~/.zshenv`; the rest of the file is kept. Flutter is also configured to use this SDK and JDK.
+- Changing `version` replaces the Flutter folder on the next run. A folder that macstrap did not install is never replaced.
+- Android packages you no longer declare stay installed.
+
 #### Secrets
 
 `macstrap vault` keeps passwords, tokens and key files in one encrypted file, and `macstrap run` sends each Mac only the ones it needs.

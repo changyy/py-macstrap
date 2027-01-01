@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from macstrap import macos as macos_prefs
-from macstrap import delivery, gitsetup, screensharing, tunnel
+from macstrap import delivery, gitsetup, mobile, screensharing, tunnel
 from macstrap.commands.run import _merge_packages
 from macstrap.config import load_settings
 from macstrap.store import get_store
@@ -363,6 +363,17 @@ def _print_git(stdout: str, git: gitsetup.GitSettings) -> bool:
     return not all(ok for ok, _ in results.values())
 
 
+def _print_mobile(stdout: str) -> bool:
+    """Print Flutter and Android SDK checks. Returns True if any failed."""
+    results = mobile.parse_output(stdout)
+    console.print("[bold]  Flutter and Android SDK[/]")
+    for ok, name, text in results:
+        icon = "[green]✓[/]" if ok else "[red]✗[/]"
+        console.print(f"  {icon}  {name}  [dim]({escape(text)})[/]")
+    console.print()
+    return not all(ok for ok, _, _ in results)
+
+
 def _print_volumes(stdout: str, volumes: dict[str, Volume]) -> bool:
     """Print volume checks. Returns True if any volume is missing or wrong."""
     layout = parse_layout_output(stdout, volumes)
@@ -466,6 +477,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     script += build_layout_script(settings.volumes)
     script += macos_prefs.build_check_script(settings.macos)
     script += gitsetup.build_script(settings.git)
+    script += mobile.build_check_script(settings.mobile)
     script += screensharing.CHECK_SCRIPT
     hostname = settings.tunnel_hostname if settings.roles["cloudflared"] else None
     script += tunnel.build_check_script(hostname)
@@ -494,6 +506,7 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     no_automount = automount and _print_automount(result.stdout)
     wrong_macos = bool(settings.macos) and _print_macos(result.stdout, settings.macos)
     wrong_git = bool(settings.git.declared()) and _print_git(result.stdout, settings.git)
+    bad_mobile = bool(settings.mobile.config()) and _print_mobile(result.stdout)
     bad_volume = bool(settings.volumes) and _print_volumes(result.stdout, settings.volumes)
     bad_tunnel = bool(hostname) and _print_tunnel(result.stdout)
     bad_secrets = chosen is not None and delivery.deliver(
@@ -507,5 +520,5 @@ def cmd_verify(host: str | None, user: str | None, package_dir: tuple[str, ...])
     console.print(f"  {icon}  {screensharing.MESSAGES[state]}\n")
     has_missing = _print_results(tool_results, pkg_results, packages)
     failed = has_missing or wrong_power or no_automount or wrong_macos or wrong_git
-    failed = failed or bad_volume or bad_tunnel or bad_secrets
+    failed = failed or bad_volume or bad_tunnel or bad_secrets or bad_mobile
     sys.exit(1 if failed else 0)
