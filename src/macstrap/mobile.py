@@ -58,11 +58,11 @@ def build_check_script(mobile: MobileSettings) -> str:
     )
 
 
-def parse_output(stdout: str) -> list[tuple[bool, str, str]]:
+def parse_output(stdout: str, prefix: str = "SDK") -> list[tuple[bool, str, str]]:
     """Return (ok, item, text) for every line; never empty."""
     results = []
     for line in stdout.splitlines():
         parts = line.split(":", 3)
-        if len(parts) == 4 and parts[0] == "SDK":
+        if len(parts) == 4 and parts[0] == prefix:
             results.append((parts[2] == "ok", parts[1], parts[3]))
-    return results or [(False, "mobile", "no result from the check")]
+    return results or [(False, prefix.lower(), "no result from the check")]

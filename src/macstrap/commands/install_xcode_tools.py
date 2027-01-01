@@ -1,4 +1,4 @@
-"""macstrap local install-xcode – install Xcode Command Line Tools."""
+"""macstrap local install-xcode-tools – install Xcode Command Line Tools."""
 
 from __future__ import annotations
 
@@ -39,13 +39,14 @@ def _find_clt_package() -> str | None:
     return candidates[0]
 
 
-@click.command("install-xcode")
-def cmd_install_xcode() -> None:
+@click.command("install-xcode-tools")
+def cmd_install_xcode_tools() -> None:
     """Install Xcode Command Line Tools (git, compilers, etc.).
 
     \b
     This installs the same CLT package that 'xcode-select --install'
-    would, but non-interactively via softwareupdate.
+    would, but non-interactively via softwareupdate. It does not install the
+    full Xcode; for that, declare [xcode] and use `macstrap run`.
     """
     if sys.platform != "darwin":
         console.print("[red]✗[/]  This command is only available on macOS.")
@@ -112,3 +113,11 @@ def cmd_install_xcode() -> None:
             "    Try: [cyan]xcode-select --install[/]"
         )
         raise SystemExit(1)
+
+
+@click.command("install-xcode", hidden=True)
+@click.pass_context
+def cmd_install_xcode(ctx: click.Context) -> None:
+    """Old name of install-xcode-tools."""
+    console.print("[yellow]⚠[/]  This command is now called [cyan]install-xcode-tools[/].")
+    ctx.invoke(cmd_install_xcode_tools)

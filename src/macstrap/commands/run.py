@@ -18,7 +18,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from macstrap import delivery, gitsetup, mobile, screensharing, tunnel
+from macstrap import delivery, gitsetup, mobile, screensharing, tunnel, xcode
 from macstrap import macos as macos_prefs
 from macstrap.compat import REMOTE_INSTALL_HINT
 from macstrap.config import load_settings
@@ -152,6 +152,7 @@ def _build_workspace(
     macos: dict[str, bool] | None = None,
     git: gitsetup.GitSettings | None = None,
     mobile_settings: mobile.MobileSettings | None = None,
+    xcode_settings: xcode.XcodeSettings | None = None,
 ) -> Path:
     """Copy bundled Ansible files to tmp; inject inventory, vars, and password."""
     # 1. Copy bundled playbook + roles
@@ -198,6 +199,16 @@ def _build_workspace(
     mobile_config = (mobile_settings or mobile.MobileSettings()).config()
     settings_yml += f"macstrap_mobile_config: {json.dumps(mobile_config)}\n"
     settings_yml += f"macstrap_mobile_script: !unsafe {json.dumps(mobile.remote_source())}\n"
+    xcode_settings = xcode_settings or xcode.XcodeSettings()
+    settings_yml += f"macstrap_xcode_config: {json.dumps(xcode_settings.config())}\n"
+    xcode_source = json.dumps(xcode_settings.source or "")
+    settings_yml += f"macstrap_xcode_source: !unsafe {xcode_source}\n"
+    settings_yml += f"macstrap_xcode_downloads: {json.dumps(xcode.DOWNLOADS)}\n"
+    xcode_ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", f"{user}@{host}"]
+    settings_yml += f"macstrap_xcode_ssh: {json.dumps(xcode_ssh)}\n"
+    for name, text in (("script", xcode.remote_source()), ("copy", xcode.COPY),
+                       ("check_source", xcode.CHECK_SOURCE)):
+        settings_yml += f"macstrap_xcode_{name}: !unsafe {json.dumps(text)}\n"
     # !unsafe: the script is bash, Ansible must not template it
     volume_script = json.dumps(build_check_script(volumes or {}))
     settings_yml += f"macstrap_volume_script: !unsafe {volume_script}\n"
@@ -303,6 +314,41 @@ def _get_tunnel_token(host: str, user: str) -> str | None:
     return token
 
 
+# ── Xcode .xip file ────────────────────────────────────────────────────────
+
+def _get_xcode_source(
+    settings: xcode.XcodeSettings, given: str | None, host: str, user: str, ask: bool
+) -> str | None:
+    """Return the .xip file, and ask for it only if the target needs it."""
+    source = given or settings.source
+    if source and Path(source).is_file():
+        return source
+    probe = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+         "-o", "StrictHostKeyChecking=accept-new", f"{user}@{host}",
+         xcode.version_command(settings)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    # 255: no connection, Ansible reports that
+    if probe.returncode == 255 or probe.stdout.strip() == settings.version:
+        return source
+    if not (ask and sys.stdin.isatty()):
+        return source  # the role stops with the download address
+    if source:
+        console.print(f"[yellow]⚠[/]  There is no {escape(source)}", soft_wrap=True)
+    console.print(
+        f"  {host} needs Xcode {settings.version}. Download its .xip file on this Mac from\n"
+        f"  {xcode.DOWNLOADS}\n  and enter the path, or drag the file into this window.\n",
+        soft_wrap=True,
+    )
+    while True:
+        path = xcode.clean_path(click.prompt("  Xcode .xip file"))
+        if path.suffix == ".xip" and path.is_file():
+            console.print()
+            return str(path)
+        console.print(f"  [yellow]⚠[/]  Not a .xip file: {escape(str(path))}", soft_wrap=True)
+
+
 # ── Pretty summary panel ───────────────────────────────────────────────────
 
 def _print_summary(
@@ -362,12 +408,18 @@ def _print_summary(
     type=click.Path(exists=True, file_okay=False),
     help="Config directory containing packages-*.txt files (repeatable).",
 )
+@click.option(
+    "--xcode-xip",
+    type=click.Path(exists=True, dir_okay=False, resolve_path=True),
+    help="Xcode .xip file on this Mac, for [xcode]. Asked for when it is needed.",
+)
 def cmd_run(
     host: str | None,
     user: str | None,
     tag: tuple[str, ...],
     check: bool,
     package_dir: tuple[str, ...],
+    xcode_xip: str | None,
 ) -> None:
     """Run Mac setup on HOST via SSH.
 
@@ -473,6 +525,13 @@ def cmd_run(
     if settings["cloudflared"] and not check and (not tag or {"cloudflared", "tunnel"} & set(tag)):
         tunnel_token = _get_tunnel_token(effective_host, effective_user)
 
+    if xcode_xip and not loaded.xcode.version:
+        raise click.ClickException("--xcode-xip needs [xcode] version in settings.toml")
+    if loaded.xcode.version and (not tag or "xcode" in tag):
+        loaded.xcode.source = _get_xcode_source(
+            loaded.xcode, xcode_xip, effective_host, effective_user, ask=not check
+        )
+
     # ── Ensure community.general collection ───────────────────────────────
     _ensure_collection()
 
@@ -485,7 +544,7 @@ def cmd_run(
             server=loaded.server, volumes=loaded.volumes,
             tunnel_hostname=loaded.tunnel_hostname, tunnel_token=tunnel_token,
             automount=loaded.automount, macos=loaded.macos, git=loaded.git,
-            mobile_settings=loaded.mobile,
+            mobile_settings=loaded.mobile, xcode_settings=loaded.xcode,
         )
 
         cmd: list[str] = [

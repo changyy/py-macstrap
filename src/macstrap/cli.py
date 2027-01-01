@@ -9,7 +9,7 @@ from macstrap import __version__
 from macstrap.commands.enable_ssh import cmd_enable_ssh
 from macstrap.commands.install_brew import cmd_install_brew
 from macstrap.commands.install_macports import cmd_install_macports
-from macstrap.commands.install_xcode import cmd_install_xcode
+from macstrap.commands.install_xcode_tools import cmd_install_xcode, cmd_install_xcode_tools
 from macstrap.commands.setup_server_mode import cmd_setup_server_mode
 from macstrap.commands.upgrade_python import cmd_upgrade_python
 from macstrap.compat import REMOTE_INSTALL_HINT
@@ -56,7 +56,7 @@ def main() -> None:
     Local commands (run on the Mac itself):
 
       macstrap local enable-ssh            enable SSH server (Remote Login)
-      macstrap local install-xcode         install Xcode Command Line Tools
+      macstrap local install-xcode-tools   install Xcode Command Line Tools
       macstrap local install-brew          install Homebrew
       macstrap local install-macports      install MacPorts
       macstrap local upgrade-python        ensure Python meets remote requirements
@@ -95,7 +95,8 @@ def local_group() -> None:
 local_group.add_command(cmd_enable_ssh,       name="enable-ssh")
 local_group.add_command(cmd_install_brew,     name="install-brew")
 local_group.add_command(cmd_install_macports, name="install-macports")
-local_group.add_command(cmd_install_xcode,    name="install-xcode")
+local_group.add_command(cmd_install_xcode_tools, name="install-xcode-tools")
+local_group.add_command(cmd_install_xcode)  # old name, hidden
 local_group.add_command(cmd_setup_server_mode, name="setup-server-mode")
 local_group.add_command(cmd_upgrade_python,   name="upgrade-python")
 

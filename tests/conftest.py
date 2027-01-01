@@ -15,6 +15,7 @@ from macstrap.commands.run import _build_workspace
 from macstrap.config import ROLE_DEFAULTS
 from macstrap.gitsetup import GitSettings
 from macstrap.mobile import MobileSettings
+from macstrap.xcode import XcodeSettings
 
 # Stand-in for community.general.homebrew / homebrew_cask. Records every call
 # and fails for any package whose name starts with "broken".
@@ -112,6 +113,7 @@ class FakeMac:
             tunnel_token: str | None = None, automount: bool = False,
             macos: dict | None = None, git: GitSettings | None = None,
             mobile: MobileSettings | None = None,
+            xcode: XcodeSettings | None = None,
             **packages: list) -> subprocess.CompletedProcess:
         ws = self.root / "workspace"
         shutil.rmtree(ws, ignore_errors=True)
@@ -122,7 +124,7 @@ class FakeMac:
                          server=server, volumes=volumes,
                          tunnel_hostname=tunnel_hostname, tunnel_token=tunnel_token,
                          automount=automount, macos=macos, git=git,
-                         mobile_settings=mobile)
+                         mobile_settings=mobile, xcode_settings=xcode)
 
         variables = {
             "ansible_connection": "local",

@@ -14,7 +14,7 @@ import click
 import pytest
 
 from macstrap import remote_mobile
-from macstrap.commands.verify import _print_mobile
+from macstrap.commands.verify import _print_sdks
 from macstrap.config import load_settings
 from macstrap.mobile import (
     AndroidSettings,
@@ -94,7 +94,8 @@ printf '{{"%s":"%s","%s":"%s"}}' $(printf '%s\\n' "${{@:2}}" | sed 's/^--//; s/=
     def run(self, mode: str) -> dict[str, tuple[str, str]]:
         clean = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
         r = subprocess.run(
-            [sys.executable, "-", mode, json.dumps(self.mobile.config())], input=remote_source(),
+            [sys.executable, "-", mode, json.dumps(self.mobile.config())],
+            input=remote_source().replace("FREE_GB = 15", "FREE_GB = 0"),  # any test machine
             capture_output=True, text=True,
             env={**clean, "HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}"})
         assert not r.stderr, r.stderr
@@ -224,14 +225,14 @@ def test_role_and_verify(fake_mac) -> None:
     assert fake_mac.calls() == []
     out = subprocess.run(["bash", "-s"], input=build_check_script(mobile), text=True,
                          capture_output=True, env={**os.environ, "HOME": str(fake_mac.home)})
-    assert _print_mobile(out.stdout) is True
+    assert _print_sdks(out.stdout) is True
     assert "SDK:android_tools:todo:not installed" in out.stdout
 
 
 def test_nothing_declared() -> None:
     assert MobileSettings().config() == {}
     assert build_check_script(MobileSettings()) == ""
-    assert _print_mobile("") is True
+    assert _print_sdks("") is True
 
 
 def _load(tmp_path: Path, text: str):

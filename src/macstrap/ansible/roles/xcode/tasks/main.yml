@@ -1,0 +1,70 @@
+---
+# The full Xcode, from a .xip file on the controlling Mac (see macstrap/xcode.py).
+- name: Compare Xcode
+  command:
+    argv: [/usr/bin/python3, "-", check, "{{ macstrap_xcode_config | to_json }}"]
+    stdin: "{{ macstrap_xcode_script }}"
+  register: xcode_before
+  changed_when: false
+  check_mode: false
+
+- name: Sort out what is missing
+  set_fact:
+    xcode_todo: "{{ xcode_before.stdout_lines | reject('match', '^XCODE:[^:]*:ok:') | map('regex_replace', '^XCODE:([^:]*):[^:]*:', '\\1: ') | list }}"
+    xcode_blocked: "{{ xcode_before.stdout_lines | select('match', '^XCODE:[^:]*:blocked:') | map('regex_replace', '^XCODE:([^:]*):blocked:', '\\1: ') | list }}"
+    xcode_copy: "{{ xcode_before.stdout_lines | select('match', '^XCODE:xcode:todo:') | list | length > 0 }}"
+
+- name: Stop if something is in the way
+  fail:
+    msg: "Xcode was not changed. {{ xcode_blocked | join('; ') }}"
+  when: xcode_blocked | length > 0 and not ansible_check_mode
+
+- name: Check the .xip file on this Mac
+  command:
+    argv: [/bin/bash, -c, "{{ macstrap_xcode_check_source }}", macstrap, "{{ macstrap_xcode_source | default('', true) }}", "{{ macstrap_xcode_downloads }}"]
+  delegate_to: localhost
+  register: xcode_source
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: xcode_copy
+
+- name: Stop if the .xip file is missing or damaged
+  fail:
+    msg: "Xcode was not changed. {{ xcode_source.stdout }}"
+  # A preview does not ask for the file.
+  when: xcode_copy and xcode_source.rc != 0 and (macstrap_xcode_source | default('', true) | length > 0 or not ansible_check_mode)
+
+- name: Xcode notice
+  debug:
+    msg: >-
+      {{ 'Xcode is already correct' if xcode_todo | length == 0
+         else ('Would change: ' if ansible_check_mode else 'Changing (this can take 20 minutes or more): ')
+              ~ xcode_todo | join('; ') }}
+
+- name: Install Xcode
+  when: xcode_todo | length > 0 and not ansible_check_mode
+  block:
+    - name: Remove an incomplete copy
+      file:
+        path: "{{ macstrap_xcode_config.staging }}"
+        state: absent
+      become: true
+
+    - name: Send the .xip file and expand it
+      command:
+        argv: "{{ [['/bin/bash', '-c', macstrap_xcode_copy, 'macstrap', macstrap_xcode_source, macstrap_xcode_config.staging], macstrap_xcode_ssh] | flatten }}"
+      delegate_to: localhost
+      when: xcode_copy
+
+    - name: Set Xcode up and download platforms
+      command:
+        argv: [/usr/bin/python3, "-", apply, "{{ macstrap_xcode_config | to_json }}"]
+        stdin: "{{ macstrap_xcode_script }}"
+      become: true
+  always:
+    - name: Remove temporary files
+      file:
+        path: "{{ macstrap_xcode_config.staging }}"
+        state: absent
+      become: true

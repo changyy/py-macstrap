@@ -131,16 +131,16 @@ Enable the macOS SSH server (Remote Login) so other machines can connect:
     ssh user@mac-mini.local
 ```
 
-### `macstrap local install-xcode`
+### `macstrap local install-xcode-tools`
 
 Install Xcode Command Line Tools (git, compilers, Python, etc.):
 
 ```
-% macstrap local install-xcode
+% macstrap local install-xcode-tools
 ✓  Xcode Command Line Tools already installed (v16.2.0.0.1.1733547573).
 ```
 
-If not yet installed, macstrap uses `softwareupdate` to install non-interactively.
+If not yet installed, macstrap uses `softwareupdate` to install non-interactively. This is not the full Xcode; see [Xcode](#xcode) for that. The old name `install-xcode` still works.
 
 ### `macstrap local install-brew`
 
@@ -353,6 +353,30 @@ Add `openjdk@17` to `packages-brew.txt`. To run only this part, use `--tag homeb
 - `PATH`, `JAVA_HOME` and `ANDROID_HOME` are set in a marked block in `~/.zshenv`; the rest of the file is kept. Flutter is also configured to use this SDK and JDK. The JDK is linked in `~/Library/Java/JavaVirtualMachines`, so `/usr/libexec/java_home` finds it.
 - Changing `version` replaces the Flutter folder on the next run. A folder that macstrap did not install is never replaced.
 - Android packages you no longer declare stay installed.
+
+#### Xcode
+
+Optional. Installs the full Xcode from the `.xip` file that Apple offers to developers. Download it once from https://developer.apple.com/download/all/ on the Mac you run macstrap on (a free Apple Account is enough). The target needs no Apple Account:
+
+```toml
+[xcode]
+version = "27.3"
+platforms = ["iOS"]                     # also tvOS, watchOS, visionOS
+accept_license = true                   # you have read https://www.apple.com/legal/sla/docs/xcode.pdf
+```
+
+`run` asks where the file is when the target needs it. Or name it yourself:
+
+```
+% macstrap run --dir my-mac --tag xcode --xcode-xip ~/Downloads/Xcode_27.3.xip mac-mini.local
+```
+
+macstrap sends the file to the target, expands it there, accepts the license, installs the additional components, lets the target download the platforms from Apple, and selects this Xcode. To run only this part, use `--tag xcode`. The target needs 30 GB of free space; each platform is a download of several GB.
+
+- Only files signed by Apple are accepted. Nothing is replaced until the new Xcode is expanded and verified.
+- `source = "/path/to/Xcode.xip"` in `[xcode]` sets a fixed place instead. The file is only needed for installing. You can delete it when all Macs have this version.
+- To update, download the new file, change `version` and run again. An Xcode that macstrap did not install is never replaced.
+- To install the newest version from the App Store instead, sign in there on the target and list Xcode in `packages-appstore.txt`.
 
 #### Secrets
 

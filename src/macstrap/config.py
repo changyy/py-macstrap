@@ -20,6 +20,7 @@ from macstrap.gitsetup import GitSettings
 from macstrap.macos import PREFERENCES
 from macstrap.mobile import MobileSettings
 from macstrap.volumes import Volume
+from macstrap.xcode import DOWNLOADS, PLATFORMS, XcodeSettings
 
 ROLE_DEFAULTS: dict[str, bool] = {
     "macports":  False,
@@ -63,7 +64,7 @@ _UUID = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 _HOSTNAME = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 _SECTIONS = ("roles", "server", "volumes", "cloudflared", "macos", "git", "flutter",
-             "android", "secrets")
+             "android", "xcode", "secrets")
 
 
 @dataclass
@@ -87,6 +88,7 @@ class Settings:
     macos: dict[str, bool] = field(default_factory=dict)  # only what is declared
     git: GitSettings = field(default_factory=GitSettings)
     mobile: MobileSettings = field(default_factory=MobileSettings)
+    xcode: XcodeSettings = field(default_factory=XcodeSettings)
     secrets: SecretSettings = field(default_factory=SecretSettings)
     warnings: list[str] = field(default_factory=list)
 
@@ -333,6 +335,53 @@ def _merge_android(path: Path, table: dict[str, Any], settings: Settings) -> Non
         setattr(android, key, value)
 
 
+_XCODE_VERSION = re.compile(r"[0-9]+(\.[0-9]+){1,2}")
+
+
+def _merge_xcode(path: Path, table: dict[str, Any], settings: Settings) -> None:
+    xcode = settings.xcode
+    for key, value in table.items():
+        if key not in vars(xcode):
+            settings.warnings.append(_unknown(path, "[xcode] key", key, vars(xcode)))
+            continue
+        if key == "version" and not (isinstance(value, str) and _XCODE_VERSION.fullmatch(value)):
+            raise click.ClickException(
+                f"{path}: [xcode] version must be a string such as '27.3', got {value!r}"
+            )
+        if key == "source":
+            if not (isinstance(value, str) and value.startswith(("/", "~/"))
+                    and value.endswith(".xip")):
+                raise click.ClickException(
+                    f"{path}: [xcode] source must be the path of a .xip file on this Mac, "
+                    f"downloaded from {DOWNLOADS}, got {value!r}"
+                )
+            value = str(Path(value).expanduser())
+        if key == "platforms" and not (
+            isinstance(value, list) and all(v in PLATFORMS for v in value)
+        ):
+            raise click.ClickException(
+                f"{path}: [xcode] platforms must be a list of {', '.join(PLATFORMS)}, "
+                f"got {value!r}"
+            )
+        if key == "accept_license" and not isinstance(value, bool):
+            raise click.ClickException(
+                f"{path}: [xcode] accept_license must be true or false, got {value!r}"
+            )
+        setattr(xcode, key, value)
+
+
+def _check_xcode(xcode: XcodeSettings) -> None:
+    if not xcode.version:
+        if xcode.platforms or xcode.accept_license or xcode.source:
+            raise click.ClickException("[xcode] needs version")
+    elif not xcode.accept_license:
+        raise click.ClickException(
+            "Installing Xcode accepts Apple's license. Read it at\n"
+            "https://www.apple.com/legal/sla/docs/xcode.pdf and then set in [xcode]:\n\n"
+            "  accept_license = true"
+        )
+
+
 def _check_mobile(mobile: MobileSettings) -> None:
     if bool(mobile.flutter.version) != bool(mobile.flutter.path):
         raise click.ClickException("[flutter] needs both version and path")
@@ -381,6 +430,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
         _merge_git(path, _table(path, data, "git"), settings)
         _merge_flutter(path, _table(path, data, "flutter"), settings)
         _merge_android(path, _table(path, data, "android"), settings)
+        _merge_xcode(path, _table(path, data, "xcode"), settings)
         _merge_cloudflared(path, _table(path, data, "cloudflared"), settings)
         settings.warnings += _merge_secrets(
             path, _table(path, data, "secrets"), settings.secrets
@@ -397,6 +447,7 @@ def load_settings(config_dirs: list[Path]) -> Settings:
             f'  [secrets]\n  keychain = ["{token}"]'
         )
     _check_mobile(settings.mobile)
+    _check_xcode(settings.xcode)
     _check_volume_names(volumes)
     for name, values in volumes.items():
         if "uuid" not in values:

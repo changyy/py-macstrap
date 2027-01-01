@@ -130,6 +130,7 @@
     # After homebrew, which may bring a newer Git
     - { role: git,            tags: [git],                    when: "macstrap_git_check | default('', true) | length > 0" }
     - { role: mobile,         tags: [mobile, flutter, android], when: "macstrap_mobile_config | default({}, true) | length > 0" }
+    - { role: xcode,          tags: [xcode],                  when: "macstrap_xcode_config | default({}, true) | length > 0" }
     - { role: cloudflared,    tags: [cloudflared, tunnel],    when: enable_cloudflared | default(false) }
     - { role: nvm,            tags: [nvm, npm],               when: enable_nvm | default(false) }
     - { role: docker_desktop, tags: [docker_desktop, docker], when: enable_docker | default(false) }
