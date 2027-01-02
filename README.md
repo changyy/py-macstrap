@@ -9,6 +9,15 @@ Define what you want installed in plain text files, then run a single command to
 
 ---
 
+## Guides
+
+| Guide | Languages |
+|---|---|
+| From unboxing to a working Mac mini | [English](https://github.com/changyy/py-macstrap/blob/main/docs/mac-mini-setup.md) · [繁體中文](https://github.com/changyy/py-macstrap/blob/main/docs/mac-mini-setup.zh-TW.md) |
+| Reach your Mac mini from anywhere with Cloudflare | [English](https://github.com/changyy/py-macstrap/blob/main/docs/cloudflare-remote-access.md) · [繁體中文](https://github.com/changyy/py-macstrap/blob/main/docs/cloudflare-remote-access.zh-TW.md) |
+
+---
+
 ## Quick Start: Fresh Mac mini
 
 You need the new Mac and a second computer (the *controller*) that sets it up over SSH. The new Mac does **not** need Xcode, Python, Homebrew or macstrap beforehand: the first run installs the Command Line Tools, and the enabled roles install the rest.
