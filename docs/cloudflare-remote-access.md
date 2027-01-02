@@ -116,7 +116,33 @@ These rules belong to Cloudflare's firewall, not the one built into macOS. In th
 
 Rule 1 does not skip the Access policy. Without it, rule 2 would block SSH and Screen Sharing too.
 
-Keep both the port condition and all the ranges. In our test, other ports stayed reachable until both were in place. The first two ranges are what Cloudflare uses for private names; the other three cover the real address of the Mac mini.
+Keep both the port condition and all the ranges. In our test, other ports stayed reachable until both were in place.
+
+#### What the addresses in rule 2 mean
+
+| Range | From – to | Meaning |
+|---|---|---|
+| `172.64.128.0/20` | 172.64.128.0 – 172.64.143.255 | Stand-in addresses: Cloudflare uses them to represent private names (IPv4) |
+| `2606:4700:0cf1:4000::/64` | The whole IPv6 range | Stand-in addresses (IPv6) |
+| `192.168.0.0/16` | 192.168.0.0 – 192.168.255.255 | Private addresses, the most common on home routers |
+| `10.0.0.0/8` | 10.0.0.0 – 10.255.255.255 | Private addresses, common in companies and on some routers |
+| `172.16.0.0/12` | 172.16.0.0 – 172.31.255.255 | Private addresses, less common |
+
+`172.64…` and `172.16…` look alike, but private addresses end at `172.31`. `172.64…` are public addresses that belong to Cloudflare.
+
+When you connect from outside, the laptop only ever sees a stand-in address:
+
+```text
+Laptop looks up mini-01.home.example.com → Cloudflare answers with a stand-in, such as 172.64.128.5
+Laptop connects to the stand-in → Cloudflare knows which name it represents and uses the tunnel
+cloudflared on the Mac mini finds the real address, such as 192.168.1.100 → connects to SSH
+```
+
+This is why nothing conflicts when the Wi-Fi you are on also uses `192.168.1.x`.
+
+- **Why block the private addresses too:** in our test, other ports stayed reachable with only the stand-in addresses blocked. Cloudflare probably also compares the real address with the rules, but we have not confirmed this in its documentation.
+- **Why all three private ranges:** after a new router or a move, the Mac mini may get an address in another range. This way the rule still fits.
+- **Your home network is not affected:** the rule only covers traffic that goes through Cloudflare. With Split Tunnels set as in step 5, connections to a printer or NAS at home do not.
 
 If you already use this organization for other private networks, rule 2 blocks those as well. Add Allow rules for them first.
 
